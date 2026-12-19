@@ -1,0 +1,13 @@
+# Types ${PIN} on the keypad (the value comes from the environment, never from this repo).
+appId: site.webchai.rimonfit
+---
+- evalScript: ${output.pinIndex = 0}
+- repeat:
+    while:
+      true: ${output.pinIndex < PIN.length}
+    commands:
+      - tapOn:
+          id: ${'key-' + PIN.charAt(output.pinIndex)}
+      - evalScript: ${output.pinIndex = output.pinIndex + 1}
+- tapOn:
+    id: unlock

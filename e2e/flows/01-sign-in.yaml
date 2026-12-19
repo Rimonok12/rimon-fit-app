@@ -1,0 +1,20 @@
+# A wrong PIN shows the tries left, then the right PIN signs in.
+appId: site.webchai.rimonfit
+---
+- clearState
+- launchApp
+- extendedWaitUntil:
+    visible: "Enter your PIN to open your training log."
+    timeout: 30000
+- tapOn:
+    id: key-0
+- tapOn:
+    id: unlock
+- extendedWaitUntil:
+    visible: "Wrong PIN. 4 tries left before a pause."
+    timeout: 15000
+- runFlow: ../subflows/enter-pin.yaml
+- extendedWaitUntil:
+    visible:
+      id: plan-title
+    timeout: 45000

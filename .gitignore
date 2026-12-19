@@ -1,0 +1,45 @@
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native folders are recreated by `expo prebuild` (continuous native generation)
+/ios
+/android
+.kotlin/
+
+# Signing material and builds never go in git
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+*.apk
+*.aab
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+
+# env files (names only live in .env.example)
+.env
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+# local test output
+.maestro-output/

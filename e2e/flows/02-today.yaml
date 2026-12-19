@@ -1,0 +1,14 @@
+# Today shows the workout the rotation expects for today's date (EXPECT_DAY / EXPECT_PLAN come from the database).
+appId: site.webchai.rimonfit
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: plan-title
+    timeout: 30000
+- assertVisible:
+    id: plan-title
+    text: ${EXPECT_DAY}
+- assertVisible:
+    id: plan-eyebrow
+    text: ${EXPECT_PLAN}

@@ -1,0 +1,23 @@
+# Add a custom exercise from the library.
+appId: site.webchai.rimonfit
+---
+- launchApp
+- tapOn:
+    id: tab-more
+- tapOn: "Exercise library"
+- tapOn:
+    id: new-exercise
+- tapOn:
+    id: exercise-name
+- inputText: ${CUSTOM_NAME}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: save-exercise
+    direction: DOWN
+- tapOn:
+    id: save-exercise
+- extendedWaitUntil:
+    visible: "Your exercise"
+    timeout: 15000
+- assertVisible: ${CUSTOM_NAME}

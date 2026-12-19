@@ -1,0 +1,48 @@
+# Swap an exercise for another one for the same muscle, finish, and check History and Records.
+appId: site.webchai.rimonfit
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Undo set 4"
+    timeout: 20000
+- runFlow:
+    when:
+      visible:
+        id: rest-skip
+    commands:
+      - tapOn:
+          id: rest-skip
+- scrollUntilVisible:
+    element: ${'Swap ' + THIRD_NAME}
+    direction: DOWN
+- tapOn: ${'Swap ' + THIRD_NAME}
+- extendedWaitUntil:
+    visible: "Browse all exercises"
+    timeout: 5000
+- tapOn:
+    id: swap-option-0
+- extendedWaitUntil:
+    notVisible: "Browse all exercises"
+    timeout: 5000
+- tapOn:
+    id: finish-open
+- tapOn:
+    id: finish-confirm
+- extendedWaitUntil:
+    visible:
+      id: workout-done
+    timeout: 15000
+- tapOn:
+    id: tab-history
+- extendedWaitUntil:
+    visible:
+      id: history-item
+    timeout: 10000
+- assertVisible: ".*Back \\+ Biceps, Saturday 19 Dec.*"
+- tapOn:
+    id: tab-progress
+- scrollUntilVisible:
+    element:
+      id: pr-list
+    direction: DOWN
+- assertVisible: ${'.*' + FIRST_NAME + ': e1RM.*'}

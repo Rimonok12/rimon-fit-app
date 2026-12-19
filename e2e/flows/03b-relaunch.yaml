@@ -1,0 +1,10 @@
+# After the app is killed and opened again, the 3 sets are still there.
+appId: site.webchai.rimonfit
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Undo set 3"
+    timeout: 20000
+- assertVisible: "Undo set 1"
+- assertVisible: "Undo set 2"

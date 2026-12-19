@@ -1,0 +1,104 @@
+/** Floating rest timer above the tab bar. */
+import { Minus, Plus, TimerReset, X } from "lucide-react-native";
+import { useEffect, useRef, useState } from "react";
+import { Text, View } from "react-native";
+import Animated, { Easing, FadeOutDown, SlideInDown, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { restOverAlert, restTimer, useRest } from "@/device/rest-timer";
+import { IconButton } from "@/ui/kit";
+import { FONT, RADIUS } from "@/ui/theme";
+import { useTheme } from "@/ui/theme-context";
+
+function fmt(sec: number) {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+export function RestTimerBar({ bottom }: { bottom: number }) {
+  const { c, dark } = useTheme();
+  const rest = useRest();
+  const [now, setNow] = useState(() => Date.now());
+  const alerted = useRef<number | null>(null);
+  const [width, setWidth] = useState(0);
+  const fill = useSharedValue(0);
+
+  useEffect(() => {
+    if (!rest) return;
+    const first = setTimeout(() => setNow(Date.now()), 0);
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  }, [rest]);
+
+  const remaining = rest ? (rest.endsAt - now) / 1000 : 0;
+  const over = !!rest && remaining <= 0;
+  const pct = rest ? Math.min(1, Math.max(0, 1 - remaining / rest.total)) : 0;
+
+  useEffect(() => {
+    fill.set(withTiming(pct * width, { duration: 260, easing: Easing.linear }));
+  }, [pct, width, fill]);
+  const fillStyle = useAnimatedStyle(() => ({ width: fill.get() }));
+
+  useEffect(() => {
+    if (!rest || !over || alerted.current === rest.endsAt) return;
+    alerted.current = rest.endsAt;
+    restOverAlert();
+    const t = setTimeout(() => restTimer.stop(), 12000);
+    return () => clearTimeout(t);
+  }, [over, rest]);
+
+  if (!rest) return null;
+  return (
+    <Animated.View
+      entering={SlideInDown.duration(380).easing(Easing.bezier(0.22, 1, 0.36, 1))}
+      exiting={FadeOutDown.duration(220)}
+      pointerEvents="box-none"
+      style={{ position: "absolute", left: 12, right: 12, bottom }}
+    >
+      <View
+        accessibilityRole="timer"
+        accessibilityLabel={over ? "Rest over" : `Rest ${fmt(remaining)}`}
+        testID="rest-timer"
+        onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          borderRadius: RADIUS.pill,
+          paddingVertical: 7,
+          paddingLeft: 18,
+          paddingRight: 7,
+          overflow: "hidden",
+          backgroundColor: over ? c.primary : c.card,
+          borderWidth: 1,
+          borderColor: over ? c.primary : c.border,
+          boxShadow: dark ? "0px 18px 40px -16px rgba(0,0,0,0.9)" : "0px 2px 6px rgba(20,22,15,0.06), 0px 22px 44px -20px rgba(20,22,15,0.35)",
+        }}
+      >
+        {!over ? <Animated.View style={[{ position: "absolute", top: 0, bottom: 0, left: 0, backgroundColor: c.primaryTint }, fillStyle]} /> : null}
+        <TimerReset size={22} color={over ? c.primaryForeground : c.foreground} strokeWidth={2.3} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ fontFamily: FONT.extrabold, fontSize: 24, letterSpacing: -0.5, color: over ? c.primaryForeground : c.foreground, fontVariant: ["tabular-nums"] }}>{over ? "Go" : fmt(remaining)}</Text>
+          <Text numberOfLines={1} style={{ fontFamily: FONT.medium, fontSize: 13, color: over ? c.primaryForeground : c.mutedForeground, marginTop: -2 }}>
+            {over ? "Rest over, next set" : rest.label}
+          </Text>
+        </View>
+        {!over ? (
+          <>
+            <IconButton icon={Minus} label="15 seconds less" onPress={() => restTimer.add(-15)} />
+            <IconButton icon={Plus} label="15 seconds more" onPress={() => restTimer.add(15)} />
+          </>
+        ) : null}
+        <IconButton
+          icon={X}
+          label={over ? "Dismiss" : "Skip rest"}
+          onPress={() => restTimer.stop()}
+          style={over ? { backgroundColor: "rgba(0,0,0,0.1)" } : undefined}
+          color={over ? c.primaryForeground : undefined}
+          testID="rest-skip"
+        />
+      </View>
+    </Animated.View>
+  );
+}
