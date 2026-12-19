@@ -19,7 +19,7 @@ Everything you log is saved on the phone first and sent to the server in order, 
 
 ## Stack
 
-Expo SDK 58 (React Native 0.88, New Architecture, Hermes) · Expo Router · TypeScript (strict) · Reanimated · expo-sqlite · expo-secure-store · expo-notifications · expo-haptics · expo-keep-awake · expo-audio · expo-image-picker and expo-image-manipulator · react-native-svg · Manrope · Zod · Vitest · Maestro.
+Expo SDK 58 (React Native 0.88, New Architecture, Hermes) · Expo Router · TypeScript (strict) · Reanimated · expo-sqlite · expo-secure-store · expo-notifications · expo-haptics · expo-keep-awake · expo-audio · expo-image-picker and expo-image-manipulator · react-native-svg · Manrope · Zod · Vitest · adb + uiautomator for the emulator test.
 
 No analytics, no crash reporting, no cloud builds. The only server the app talks to is the Rimon Fit API.
 
@@ -73,7 +73,9 @@ Build settings come from `app.config.ts` and `plugins/with-android-build.js`: ar
    adb install -r android/app/build/outputs/apk/release/app-release.apk
    ```
 
-3. Run the flows: `./e2e/run.sh` (needs Maestro, `psql` and one running emulator). It reads the PIN from the web repo's `.env.local` without printing it, runs each flow in `e2e/flows/` and checks Postgres between steps: sign-in with a wrong then the right PIN, today's workout, 3 sets surviving a restart, 2 sets logged in airplane mode and synced exactly once, the rest notification in the background, swap and finish with History and Records, weigh-in and calories, a custom exercise, and sign out.
+3. Run the end-to-end test: `E2E_RESET_TODAY=1 node e2e/run.mjs` (needs `adb`, `psql` and one running emulator; `E2E_RESET_TODAY=1` first deletes workouts dated today from the local test database, because the run starts today's workout itself). It reads the PIN from the web repo's `.env.local` without printing it, drives the app with adb and uiautomator (`e2e/driver.mjs`) and checks Postgres between steps: a wrong then the right PIN, today's workout, 3 sets surviving a forced restart, 2 sets logged in airplane mode and synced exactly once after reconnecting, the rest notification while the app is in the background, a swap and finish with History and Records updated, weigh-in and calories, a custom exercise, and sign out.
+
+   Maestro was tried first, but on this Mac its driver kept dropping the emulator's adb connection on the workout screen, so the test uses plain adb.
 
 ## Install on your phone
 

@@ -3,8 +3,6 @@ import { router } from "expo-router";
 import { ArrowRight, BedDouble, CalendarClock, Check, ChevronRight, Flame, Scale, Shuffle, Trophy } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
-import Animated, { ZoomIn } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { haptics } from "@/device/haptics";
 import { dispatch, nowIso, uuid, useData } from "@/data/store";
 import { addDays, formatDay, isFriday, weekdayName, type ISODate } from "@/shared/dates";
@@ -21,11 +19,10 @@ import { pickDate, WorkoutLogger } from "@/features/workout/logger";
 import { LoadingScreen } from "@/features/loading";
 import { Sheet, Stepper } from "@/ui/controls";
 import { MuscleMap } from "@/ui/graphics";
-import { Button, Card, Divider, Pill, Press, SectionTitle, Stagger, Stat, Txt } from "@/ui/kit";
+import { Appear, Button, Card, Divider, Pill, Press, SectionTitle, Stagger, Stat, Txt } from "@/ui/kit";
 import { Screen, SyncBadge, ThemeToggle } from "@/ui/screen";
 import { FONT, RADIUS } from "@/ui/theme";
 import { useTheme } from "@/ui/theme-context";
-import { TAB_BAR_HEIGHT } from "./_layout";
 
 function useMinuteClock() {
   const [now, setNow] = useState(() => new Date());
@@ -38,7 +35,6 @@ function useMinuteClock() {
 
 export default function Today() {
   const data = useData();
-  const insets = useSafeAreaInsets();
   const now = useMinuteClock();
   const [trainAnyway, setTrainAnyway] = useState(false);
   const [finishedId, setFinishedId] = useState<string | null>(null);
@@ -55,7 +51,7 @@ export default function Today() {
         state={view.active}
         ctx={view.ctx}
         mode="live"
-        restBottom={TAB_BAR_HEIGHT + insets.bottom + 12}
+        restBottom={12}
         onFinished={() => {
           setFinishedId(view.active!.session!.id);
           setTrainAnyway(false);
@@ -202,6 +198,35 @@ function PlanCard({
         </View>
         <MuscleMap primary={muscles[0] ?? "chest"} secondary={muscles.slice(1)} width={96} label={`Muscles: ${muscles.map((m) => MUSCLE_LABELS[m]).join(", ")}`} />
       </View>
+      <View style={{ paddingHorizontal: 18, paddingBottom: 18, gap: 10 }}>
+        {past ? (
+          <Press
+            onPress={() => pickDate(date, ctx.today, setDate)}
+            accessibilityRole="button"
+            accessibilityLabel={`Workout date ${formatDay(date, true)}. Tap to change.`}
+            style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: c.soft, borderRadius: RADIUS.lg, paddingHorizontal: 16, minHeight: 52 }}
+          >
+            <Txt variant="smallStrong">Workout date</Txt>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Txt variant="strong">
+                {weekdayName(date, true)} {formatDay(date, true)}
+              </Txt>
+              <ChevronRight size={18} color={c.mutedForeground} />
+            </View>
+          </Press>
+        ) : null}
+        <Button
+          label={past && date !== ctx.today ? `Log workout for ${formatDay(date)}` : "Start workout"}
+          iconRight={ArrowRight}
+          size="lg"
+          onPress={() => onStart(past ? date : ctx.today)}
+          testID="start-workout"
+        />
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <Button label="Change" icon={Shuffle} variant="secondary" style={{ flex: 1 }} onPress={() => setPicking(true)} testID="change-workout" />
+          <Button label={past ? "Today" : "Past date"} icon={CalendarClock} variant="secondary" style={{ flex: 1 }} onPress={() => setPast((p) => !p)} />
+        </View>
+      </View>
       <Divider />
       {plan.map((p, i) => {
         const ex = lib.get(p.exerciseId)!;
@@ -234,36 +259,6 @@ function PlanCard({
           </View>
         );
       })}
-      <Divider />
-      <View style={{ padding: 18, gap: 10 }}>
-        {past ? (
-          <Press
-            onPress={() => pickDate(date, ctx.today, setDate)}
-            accessibilityRole="button"
-            accessibilityLabel={`Workout date ${formatDay(date, true)}. Tap to change.`}
-            style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: c.soft, borderRadius: RADIUS.lg, paddingHorizontal: 16, minHeight: 52 }}
-          >
-            <Txt variant="smallStrong">Workout date</Txt>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Txt variant="strong">
-                {weekdayName(date, true)} {formatDay(date, true)}
-              </Txt>
-              <ChevronRight size={18} color={c.mutedForeground} />
-            </View>
-          </Press>
-        ) : null}
-        <Button
-          label={past && date !== ctx.today ? `Log workout for ${formatDay(date)}` : "Start workout"}
-          iconRight={ArrowRight}
-          size="lg"
-          onPress={() => onStart(past ? date : ctx.today)}
-          testID="start-workout"
-        />
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <Button label="Change" icon={Shuffle} variant="secondary" style={{ flex: 1 }} onPress={() => setPicking(true)} testID="change-workout" />
-          <Button label={past ? "Today" : "Past date"} icon={CalendarClock} variant="secondary" style={{ flex: 1 }} onPress={() => setPast((p) => !p)} />
-        </View>
-      </View>
       <Sheet open={picking} onClose={() => setPicking(false)} title="Pick a workout" description="The rotation continues from whatever you finish.">
         <View style={{ gap: 8 }}>
           {DAY_TYPES.flatMap((d) =>
@@ -334,9 +329,9 @@ function DoneCard({ state, next, today, onAnother }: { state: WorkoutState; next
   const tomorrow = addDays(today, 1);
   return (
     <Card style={{ padding: 22 }}>
-      <Animated.View entering={ZoomIn.springify().damping(12)} style={{ width: 52, height: 52, borderRadius: 17, backgroundColor: c.primary, alignItems: "center", justifyContent: "center" }}>
+      <Appear from="zoom" duration={420} style={{ width: 52, height: 52, borderRadius: 17, backgroundColor: c.primary, alignItems: "center", justifyContent: "center" }}>
         <Check size={26} color={c.primaryForeground} strokeWidth={3} />
-      </Animated.View>
+      </Appear>
       <Txt variant="title" style={{ marginTop: 16 }} testID="workout-done">
         Workout done
       </Txt>

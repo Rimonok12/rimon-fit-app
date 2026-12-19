@@ -131,7 +131,7 @@ export default function ProgressTab() {
                       onPress={() => router.push(`/library/${r.exerciseId}`)}
                       scaleTo={0.98}
                       accessibilityRole="button"
-                      accessibilityLabel={`${r.name}: e1RM ${r.e1rm.toFixed(1)} kg`}
+                      accessibilityLabel={`${r.name}: e1RM ${r.e1rm.toFixed(1)} kg${r.date ? `, set on ${formatDay(r.date, true)}` : ""}`}
                       style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, minHeight: 60 }}
                     >
                       <View style={{ flex: 1, minWidth: 0 }}>
@@ -155,7 +155,7 @@ export default function ProgressTab() {
                   </View>
                 ))}
                 {p.prs.length > 8 ? (
-                  <Press onPress={() => setAllPrs((v) => !v)} accessibilityRole="button" style={{ paddingVertical: 12, alignItems: "center" }}>
+                  <Press onPress={() => setAllPrs((v) => !v)} accessibilityRole="button" testID="pr-toggle" style={{ paddingVertical: 12, alignItems: "center" }}>
                     <Txt variant="smallStrong" tone="ink">
                       {allPrs ? "Show fewer" : `Show all ${p.prs.length}`}
                     </Txt>

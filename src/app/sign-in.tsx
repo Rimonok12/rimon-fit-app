@@ -2,12 +2,12 @@
 import { ArrowRight, Delete, LockKeyhole, ServerCrash, WifiOff } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import Animated, { FadeIn, FadeInDown, ZoomIn, useAnimatedStyle, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { haptics } from "@/device/haptics";
 import { signIn, useApp } from "@/data/store";
 import { AppMark } from "@/ui/graphics";
-import { Button, Card, Press, Txt } from "@/ui/kit";
+import { Appear, Button, Card, Press, Txt } from "@/ui/kit";
 import { ThemeToggle } from "@/ui/screen";
 import { FONT, RADIUS } from "@/ui/theme";
 import { useTheme } from "@/ui/theme-context";
@@ -84,7 +84,7 @@ export default function SignIn() {
           <ThemeToggle />
         </View>
         <View style={{ flex: 1, justifyContent: "center" }}>
-          <Animated.View entering={FadeInDown.duration(420)}>
+          <Appear duration={420}>
             <Card style={{ padding: 24 }}>
               <View style={{ width: 56, height: 56, borderRadius: 18, backgroundColor: c.warnSoft, alignItems: "center", justifyContent: "center" }}>
                 <LockKeyhole size={26} color={c.warn} strokeWidth={2.3} />
@@ -100,7 +100,7 @@ export default function SignIn() {
               </Txt>
               <Button label="Try again" iconRight={ArrowRight} size="lg" style={{ marginTop: 22 }} onPress={() => setState({ kind: "idle" })} />
             </Card>
-          </Animated.View>
+          </Appear>
         </View>
       </View>
     );
@@ -128,14 +128,14 @@ export default function SignIn() {
         <ThemeToggle />
       </View>
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-        <Animated.View entering={ZoomIn.duration(420)}>
+        <Appear from="zoom" duration={420}>
           <AppMark size={76} />
-        </Animated.View>
-        <Animated.View entering={FadeInDown.delay(80).duration(420)} style={{ alignItems: "center" }}>
+        </Appear>
+        <Appear delay={80} duration={420} style={{ alignItems: "center" }}>
           <Txt variant="display" style={{ marginTop: 18 }} accessibilityRole="header">
             Rimon Fit
           </Txt>
-        </Animated.View>
+        </Appear>
         <Animated.View style={[{ flexDirection: "row", gap: 12, marginTop: 22, height: 18, alignItems: "center" }, shakeStyle]} accessible accessibilityLabel={`${pin.length} digits entered`}>
           {Array.from({ length: dots }, (_, i) => (
             <View
@@ -146,14 +146,13 @@ export default function SignIn() {
         </Animated.View>
         <View style={{ minHeight: 48, marginTop: 14, paddingHorizontal: 8, flexDirection: "row", alignItems: "flex-start", gap: 6 }} accessibilityLiveRegion="polite">
           {MsgIcon ? <MsgIcon size={16} color={c.danger} strokeWidth={2.4} style={{ marginTop: 2 }} /> : null}
-          <Animated.Text
+          <Text
             key={message}
-            entering={FadeIn.duration(220)}
             testID="sign-in-message"
             style={{ fontFamily: alert ? FONT.semibold : FONT.medium, fontSize: 14.5, lineHeight: 20, color: alert ? c.danger : c.mutedForeground, textAlign: "center", flexShrink: 1 }}
           >
             {message}
-          </Animated.Text>
+          </Text>
         </View>
       </View>
 

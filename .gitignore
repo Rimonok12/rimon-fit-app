@@ -42,4 +42,4 @@ yarn-error.*
 *.tsbuildinfo
 
 # local test output
-.maestro-output/
+.e2e-output/

@@ -5,7 +5,7 @@
 import type { LucideIcon } from "lucide-react-native";
 import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from "react-native";
-import Animated, { Easing, FadeInDown, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSpring, withTiming } from "react-native-reanimated";
 import { haptics } from "@/device/haptics";
 import { FONT, RADIUS } from "./theme";
 import { useTheme } from "./theme-context";
@@ -281,11 +281,49 @@ export function Segmented<T extends string>({
 /* Staggered entrance                                                */
 /* ---------------------------------------------------------------- */
 
+/**
+ * Entrance animation driven by a shared value (not a layout animation), so the
+ * content always ends fully visible, even with system animations off.
+ */
+export function Appear({
+  delay = 0,
+  from = "below",
+  distance = 12,
+  duration = 460,
+  style,
+  children,
+}: {
+  delay?: number;
+  from?: "below" | "zoom" | "fade";
+  distance?: number;
+  duration?: number;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const reduced = useReducedMotion();
+  const p = useSharedValue(reduced ? 1 : 0);
+  useEffect(() => {
+    if (reduced) {
+      p.set(1);
+      return;
+    }
+    p.set(withDelay(delay, withTiming(1, { duration, easing: Easing.bezier(0.22, 1, 0.36, 1) })));
+  }, [delay, duration, p, reduced]);
+  const a = useAnimatedStyle(() => {
+    const v = p.get();
+    if (from === "zoom") return { opacity: v, transform: [{ scale: 0.82 + 0.18 * v }] };
+    if (from === "fade") return { opacity: v };
+    return { opacity: v, transform: [{ translateY: (1 - v) * distance }] };
+  });
+  return <Animated.View style={[style, a]}>{children}</Animated.View>;
+}
+
+/** Staggered entrance for list items and cards. */
 export function Stagger({ index, children, style }: { index: number; children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return (
-    <Animated.View entering={FadeInDown.delay(Math.min(index, 8) * 55).duration(460).easing(Easing.bezier(0.22, 1, 0.36, 1))} style={style}>
+    <Appear delay={Math.min(index, 8) * 55} style={style}>
       {children}
-    </Animated.View>
+    </Appear>
   );
 }
 

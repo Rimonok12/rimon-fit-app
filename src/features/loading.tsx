@@ -1,10 +1,9 @@
 /** Shown until the first download finishes (after sign-in on a new phone). */
 import { RefreshCw, WifiOff } from "lucide-react-native";
 import { ActivityIndicator, View } from "react-native";
-import Animated, { FadeIn } from "react-native-reanimated";
 import { refresh, useApp } from "@/data/store";
 import { AppMark } from "@/ui/graphics";
-import { Button, Txt } from "@/ui/kit";
+import { Appear, Button, Txt } from "@/ui/kit";
 import { Centered } from "@/ui/screen";
 import { useTheme } from "@/ui/theme-context";
 
@@ -14,7 +13,7 @@ export function LoadingScreen() {
   const error = useApp((s) => s.loadError);
   return (
     <Centered>
-      <Animated.View entering={FadeIn.duration(300)} style={{ alignItems: "center", gap: 14, maxWidth: 320 }}>
+      <Appear from="fade" duration={300} style={{ alignItems: "center", gap: 14, maxWidth: 320 }}>
         <AppMark size={64} />
         {error && !loading ? (
           <>
@@ -33,7 +32,7 @@ export function LoadingScreen() {
             <Txt tone="muted">Getting your training log</Txt>
           </>
         )}
-      </Animated.View>
+      </Appear>
     </Centered>
   );
 }

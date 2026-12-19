@@ -4,23 +4,23 @@
  */
 import { router } from "expo-router";
 import { ChevronLeft, CloudOff, CloudUpload, KeyRound, Moon, Sun, TriangleAlert } from "lucide-react-native";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { RefreshControl, ScrollView, View, type ScrollViewInstance, type ScrollViewProps } from "react-native";
-import Animated, { FadeIn, FadeOut, ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { refresh, useApp } from "@/data/store";
-import { IconButton, Press, Txt } from "./kit";
+import { Appear, IconButton, Press, Txt } from "./kit";
 import { FONT, RADIUS } from "./theme";
 import { useTheme } from "./theme-context";
 
-export const TAB_BAR_SPACE = 104;
+/** Bottom room on tab screens (the tab bar sits below the screen, not over it). */
+export const TAB_BAR_SPACE = 36;
 
 export function ThemeToggle() {
   const { dark, toggle } = useTheme();
   return (
-    <Animated.View key={dark ? "moon" : "sun"} entering={ZoomIn.duration(260)}>
+    <Appear key={dark ? "moon" : "sun"} from="zoom" duration={280}>
       <IconButton icon={dark ? Moon : Sun} label={dark ? "Switch to light mode" : "Switch to dark mode"} onPress={toggle} variant="muted" haptic="tap" />
-    </Animated.View>
+    </Appear>
   );
 }
 
@@ -33,7 +33,7 @@ export function SyncBadge() {
   const Icon = sync.problem === "auth" ? KeyRound : sync.failed > 0 ? TriangleAlert : offline ? CloudOff : CloudUpload;
   const text = sync.problem === "auth" ? "Sign in" : sync.failed > 0 ? `${sync.failed} failed` : sync.pending > 0 ? `${sync.pending} to sync` : "Offline";
   return (
-    <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(200)}>
+    <Appear from="fade" duration={220}>
       <Press
         accessibilityRole="button"
         accessibilityLabel={`${text}. Tap to sync now.`}
@@ -46,7 +46,7 @@ export function SyncBadge() {
           {text}
         </Txt>
       </Press>
-    </Animated.View>
+    </Appear>
   );
 }
 
@@ -74,15 +74,19 @@ export function Screen({
 }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
-  const loading = useApp((s) => s.loading);
+  const [pulling, setPulling] = useState(false);
+  const onRefresh = () => {
+    setPulling(true);
+    void refresh().finally(() => setPulling(false));
+  };
   return (
     <ScrollView
       ref={scrollRef}
       style={{ flex: 1, backgroundColor: c.background }}
-      contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: (tabs ? TAB_BAR_SPACE : 28) + insets.bottom, paddingHorizontal: 20 }}
+      contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: tabs ? TAB_BAR_SPACE : 28 + insets.bottom, paddingHorizontal: 20 }}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
-      refreshControl={refreshable ? <RefreshControl refreshing={loading} onRefresh={() => void refresh()} colors={[c.ink]} progressBackgroundColor={c.card} progressViewOffset={insets.top} /> : undefined}
+      refreshControl={refreshable ? <RefreshControl refreshing={pulling} onRefresh={onRefresh} colors={[c.ink]} progressBackgroundColor={c.card} progressViewOffset={insets.top} /> : undefined}
       {...rest}
     >
       {title || back ? (

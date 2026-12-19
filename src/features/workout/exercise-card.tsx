@@ -6,7 +6,7 @@
 import { Check, ChevronDown, Ellipsis, Flame, Plus, Repeat2, Target, TrendingDown, TrendingUp, Trophy, X } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import Animated, { FadeIn, FadeInDown, LinearTransition, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { LinearTransition, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 import { haptics } from "@/device/haptics";
 import { EQUIPMENT_LABELS, MUSCLE_LABELS } from "@/shared/muscles";
 import type { Exercise } from "@/shared/plan";
@@ -17,7 +17,7 @@ import type { SessionExerciseRow, SetRow } from "@/shared/workout-ops";
 import type { PastSession } from "@/logic/views";
 import { Stepper } from "@/ui/controls";
 import { MuscleMap } from "@/ui/graphics";
-import { IconButton, Press, Txt } from "@/ui/kit";
+import { Appear, IconButton, Press, Txt } from "@/ui/kit";
 import { FONT, RADIUS } from "@/ui/theme";
 import { useTheme } from "@/ui/theme-context";
 import { suggestionFor, type Draft } from "./drafts";
@@ -118,7 +118,7 @@ export function ExerciseCard(p: ExerciseCardProps) {
       </View>
 
       {open ? (
-        <Animated.View entering={FadeInDown.duration(260)} style={[styles.cues, { backgroundColor: c.soft }]}>
+        <Appear duration={260} style={[styles.cues, { backgroundColor: c.soft }]}>
           {ex.cues.map((cue) => (
             <View key={cue} style={{ flexDirection: "row", gap: 9 }}>
               <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c.chart1, marginTop: 8 }} />
@@ -132,7 +132,7 @@ export function ExerciseCard(p: ExerciseCardProps) {
               Note: {ex.note}
             </Txt>
           ) : null}
-        </Animated.View>
+        </Appear>
       ) : null}
 
       {ex.loadType !== "cardio" ? (
@@ -199,7 +199,7 @@ export function ExerciseCard(p: ExerciseCardProps) {
           const pr = s.kind !== "warmup" && !!best && ((best.e1rm > 0 && est > best.e1rm) || (best.heaviest > 0 && s.weightKg > best.heaviest && ex.loadType !== "duration"));
           const prev = s.kind === "warmup" ? undefined : prevTop[topIndex];
           return (
-            <Animated.View key={s.id} layout={LinearTransition.duration(220)} entering={FadeIn.duration(200)}>
+            <Animated.View key={s.id} layout={LinearTransition.duration(220)}>
               <SetLine
                 ex={ex}
                 label={label}
@@ -263,10 +263,10 @@ export function ExerciseCard(p: ExerciseCardProps) {
           ) : null}
         </View>
         {allDone ? (
-          <Animated.View entering={FadeIn.duration(260)} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingRight: 6 }}>
+          <Appear from="fade" duration={260} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingRight: 6 }}>
             <Check size={16} color={c.success} strokeWidth={3} />
             <Text style={[styles.footText, { color: c.success }]}>Done</Text>
-          </Animated.View>
+          </Appear>
         ) : null}
       </View>
     </View>
@@ -387,7 +387,7 @@ function RpeChips({ value, onPick }: { value: number | null; onPick: (v: number 
   const { c } = useTheme();
   const opts = [6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
   return (
-    <Animated.View entering={FadeInDown.duration(240)}>
+    <Appear duration={240}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: "center", paddingVertical: 6, paddingHorizontal: 4 }} accessibilityLabel="Effort (RPE)">
         <Txt variant="label" tone="muted" style={{ paddingRight: 4 }}>
           RPE
@@ -406,7 +406,7 @@ function RpeChips({ value, onPick }: { value: number | null; onPick: (v: number 
           </Press>
         ))}
       </ScrollView>
-    </Animated.View>
+    </Appear>
   );
 }
 

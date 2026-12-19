@@ -1,7 +1,0 @@
-appId: site.webchai.rimonfit
----
-- runFlow:
-    when:
-      visible: "Allow"
-    commands:
-      - tapOn: "Allow"

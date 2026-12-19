@@ -24,11 +24,11 @@ const withProps = (config) =>
 
 const withDebugKeystore = (config) =>
   withAppBuildGradle(config, (c) => {
-    // Use the machine's default debug keystore (~/.android/debug.keystore,
-    // created by Gradle) instead of a copy inside the project.
+    // Use Gradle's standard debug signing config (~/.android/debug.keystore,
+    // created by Gradle on first use) instead of a keystore inside the project.
     c.modResults.contents = c.modResults.contents.replace(
       /debug\s*\{\s*storeFile file\('debug\.keystore'\)\s*storePassword 'android'\s*keyAlias 'androiddebugkey'\s*keyPassword 'android'\s*\}/,
-      "debug {\n            storeFile file(System.getProperty('user.home') + '/.android/debug.keystore')\n            storePassword 'android'\n            keyAlias 'androiddebugkey'\n            keyPassword 'android'\n        }",
+      "debug {\n            // standard Android debug keystore in ~/.android\n        }",
     );
     return c;
   });

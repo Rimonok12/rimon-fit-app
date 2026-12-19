@@ -1,7 +1,0 @@
-# Signal back: the badge clears once the 2 queued sets are sent.
-appId: site.webchai.rimonfit
----
-- launchApp
-- extendedWaitUntil:
-    notVisible: ".*to sync"
-    timeout: 60000

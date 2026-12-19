@@ -2,9 +2,9 @@
 import { Minus, Plus, TimerReset, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import Animated, { Easing, FadeOutDown, SlideInDown, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { restOverAlert, restTimer, useRest } from "@/device/rest-timer";
-import { IconButton } from "@/ui/kit";
+import { Appear, IconButton } from "@/ui/kit";
 import { FONT, RADIUS } from "@/ui/theme";
 import { useTheme } from "@/ui/theme-context";
 
@@ -21,14 +21,18 @@ export function RestTimerBar({ bottom }: { bottom: number }) {
   const [width, setWidth] = useState(0);
   const fill = useSharedValue(0);
 
+  // tick once a second, on the second boundary of the countdown (light on battery)
   useEffect(() => {
     if (!rest) return;
-    const first = setTimeout(() => setNow(Date.now()), 0);
-    const t = setInterval(() => setNow(Date.now()), 250);
-    return () => {
-      clearTimeout(first);
-      clearInterval(t);
+    let t: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const n = Date.now();
+      setNow(n);
+      const left = rest.endsAt - n;
+      if (left > -1000) t = setTimeout(tick, Math.max(50, (left % 1000) + 20));
     };
+    t = setTimeout(tick, 0);
+    return () => clearTimeout(t);
   }, [rest]);
 
   const remaining = rest ? (rest.endsAt - now) / 1000 : 0;
@@ -36,7 +40,7 @@ export function RestTimerBar({ bottom }: { bottom: number }) {
   const pct = rest ? Math.min(1, Math.max(0, 1 - remaining / rest.total)) : 0;
 
   useEffect(() => {
-    fill.set(withTiming(pct * width, { duration: 260, easing: Easing.linear }));
+    fill.set(withTiming(pct * width, { duration: 400, easing: Easing.out(Easing.quad) }));
   }, [pct, width, fill]);
   const fillStyle = useAnimatedStyle(() => ({ width: fill.get() }));
 
@@ -50,12 +54,7 @@ export function RestTimerBar({ bottom }: { bottom: number }) {
 
   if (!rest) return null;
   return (
-    <Animated.View
-      entering={SlideInDown.duration(380).easing(Easing.bezier(0.22, 1, 0.36, 1))}
-      exiting={FadeOutDown.duration(220)}
-      pointerEvents="box-none"
-      style={{ position: "absolute", left: 12, right: 12, bottom }}
-    >
+    <Appear distance={40} duration={380} style={{ position: "absolute", left: 12, right: 12, bottom }}>
       <View
         accessibilityRole="timer"
         accessibilityLabel={over ? "Rest over" : `Rest ${fmt(remaining)}`}
@@ -99,6 +98,6 @@ export function RestTimerBar({ bottom }: { bottom: number }) {
           testID="rest-skip"
         />
       </View>
-    </Animated.View>
+    </Appear>
   );
 }

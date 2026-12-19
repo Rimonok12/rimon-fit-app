@@ -14,7 +14,7 @@ Rimon Fit for Android is a native client for the same backend as the web app (`r
 | `src/features/` | Larger pieces shared by screens: the workout logger, exercise card, sheets, exercise picker. |
 | `src/app/` | Screens (Expo Router). `(tabs)/` holds Today, History, Progress, Calories and More. |
 | `plugins/with-android-build.js` | Build settings applied on every prebuild (arm64 only, Gradle heap, debug-keystore signing, exact alarms). |
-| `e2e/` | Maestro flows and `run.sh`, which drives them on the emulator and checks Postgres between steps. |
+| `e2e/` | The emulator test: `driver.mjs` (adb + uiautomator: find by test id, label or text, tap, scroll, type) and `run.mjs` (the steps, with Postgres checks between them). |
 
 ## Sign-in
 
@@ -68,4 +68,4 @@ screen ── dispatch(op) ──> outbox (SQLite) ── POST /api/v1/sync ─�
 - `src/shared/*.test.ts`: the web app's domain tests (maths, rotation, progression, lockout, op replay, library).
 - `src/logic/*.test.ts`: snapshot conversion, replay over a snapshot, and the screen views (rotation for today, last performance, records, calories).
 - `src/data/outbox.test.ts`: order, batching, backoff, reconnect, 401 pause and resume, refused ops, resend after a lost response, one flush at a time.
-- `e2e/`: Maestro flows on the emulator against the local backend, with Postgres checks (see the README).
+- `e2e/`: the emulator test against the local backend, with Postgres checks (see the README).
