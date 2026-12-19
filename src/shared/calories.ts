@@ -1,10 +1,30 @@
 /**
  * Calorie and macro targets (Mifflin-St Jeor). An estimate to steer a
  * recomposition, not medical advice.
+ *
+ * Two ways to set the daily target:
+ * - "goal": maintenance adjusted by the goal (fat loss -17.5%, muscle gain
+ *   +10%, recomposition and strength at maintenance). New accounts use this.
+ * - "fixed": maintenance minus a fixed number of kcal (the owner's original
+ *   setup, 550 kcal below maintenance), so his numbers stay identical.
  */
 import { addDays, type ISODate } from "./dates";
 
 export type Sex = "male" | "female";
+
+export const GOALS = ["fat_loss", "muscle_gain", "recomp", "strength"] as const;
+export type Goal = (typeof GOALS)[number];
+
+export const CALORIE_MODES = ["goal", "fixed"] as const;
+export type CalorieMode = (typeof CALORIE_MODES)[number];
+
+/** Change from maintenance per goal (fat loss sits inside the usual 15-20% deficit). */
+export const GOAL_ADJUST: Record<Goal, number> = {
+  fat_loss: -0.175,
+  muscle_gain: 0.1,
+  recomp: 0,
+  strength: 0,
+};
 
 export interface BodyProfile {
   sex: Sex;
@@ -14,10 +34,13 @@ export interface BodyProfile {
   goalWeightKg: number;
   /** 1.2 desk job ... 1.55 training 6 days ... 1.725 very active */
   activityFactor: number;
-  /** daily deficit below maintenance, kcal (negative = surplus) */
+  /** daily deficit below maintenance, kcal (negative = surplus); used in "fixed" mode */
   deficitKcal: number;
   proteinPerKgGoal: number;
   fatPerKgBody: number;
+  /** "fixed" (default, the owner's setup) or "goal" */
+  calorieMode?: CalorieMode;
+  goal?: Goal;
 }
 
 export const DEFAULT_PROFILE: BodyProfile = {
@@ -65,7 +88,8 @@ export function dailyTargets(profile: BodyProfile, weightKg: number, year: numbe
   const age = ageInYear(profile.birthYear, year);
   const b = bmr(profile.sex, weightKg, profile.heightCm, age);
   const tdee = b * profile.activityFactor;
-  const kcal = Math.max(roundTo(tdee - profile.deficitKcal, 50), roundTo(b, 50));
+  const raw = profile.calorieMode === "goal" ? tdee * (1 + GOAL_ADJUST[profile.goal ?? "recomp"]) : tdee - profile.deficitKcal;
+  const kcal = Math.max(roundTo(raw, 50), roundTo(b, 50));
   const proteinG = roundTo(profile.proteinPerKgGoal * profile.goalWeightKg, 5);
   const fatG = roundTo(profile.fatPerKgBody * weightKg, 5);
   const carbsG = Math.max(0, roundTo((kcal - proteinG * 4 - fatG * 9) / 4, 5));
@@ -138,4 +162,22 @@ export const CARDIO_MET: Record<string, number> = {
 
 export function metFor(exerciseId: string): number {
   return CARDIO_MET[exerciseId] ?? 6;
+}
+
+/** Activity factor from training days a week (1.375 light, 1.55 moderate, 1.725 daily). */
+export function activityFor(trainingDays: number): number {
+  if (trainingDays <= 3) return 1.375;
+  if (trainingDays <= 6) return 1.55;
+  return 1.725;
+}
+
+/**
+ * Goal weight for the protein target when someone has not set one: for fat
+ * loss, the weight at a BMI of 25 when they are above it; otherwise their
+ * current weight. Rounded to 0.5 kg.
+ */
+export function defaultGoalWeight(goal: Goal, weightKg: number, heightCm: number): number {
+  const bmi25 = 25 * (heightCm / 100) ** 2;
+  const target = goal === "fat_loss" && weightKg > bmi25 ? bmi25 : weightKg;
+  return Math.round(target * 2) / 2;
 }

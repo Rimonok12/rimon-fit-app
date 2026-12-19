@@ -1,14 +1,19 @@
 /**
  * The server snapshot cached on the device: everything the screens need,
- * downloaded from /api/v1/export (JSON, no photo bytes), /api/v1/exercises and
- * /api/v1/photos. Pure functions only (unit tested).
+ * downloaded from GET /api/v1/snapshot (the backup shape cut to the plan,
+ * plus the account, split, rest days and units), /api/v1/exercises and, with
+ * Pro, /api/v1/photos (no bytes). Pure functions only (unit tested).
  */
+import type { CalorieMode, Goal } from "@/shared/calories";
 import type { ISODate } from "@/shared/dates";
 import type { Exercise } from "@/shared/plan";
 import type { DayType, Variant } from "@/shared/rotation";
+import { readRestDays, readSplit, type Experience, type Split, type TrainingPlace } from "@/shared/split";
 import type { SetKind } from "@/shared/strength";
 import type { TemplateSet } from "@/shared/templates";
+import type { UnitSystem } from "@/shared/units";
 import type { SessionExerciseRow, SetRow, WorkoutState } from "@/shared/workout-ops";
+import type { Account } from "./account";
 
 export interface Settings {
   sex: "male" | "female";
@@ -26,6 +31,10 @@ export interface Settings {
   plates: number[];
   warmupRamp: boolean;
   lastDeload: ISODate | null;
+  goal: Goal;
+  calorieMode: CalorieMode;
+  experience: Experience;
+  place: TrainingPlace;
 }
 
 export interface WeightRow {
@@ -71,6 +80,14 @@ export interface Snapshot {
   /** device time (ms) when the download started; ops applied before this are included */
   fetchStartedAt: number;
   settings: Settings;
+  /** the user's split (server-defined) and rest weekdays */
+  split: Split;
+  restDays: number[];
+  units: UnitSystem;
+  /** what the plan holds back (free accounts), e.g. "daily", "measurements" */
+  locked: string[];
+  /** the account as it was when the snapshot was downloaded (offline fallback for /me) */
+  account: Account | null;
   library: Exercise[];
   templates: TemplateSet;
   sessions: WorkoutState[];
@@ -81,7 +98,7 @@ export interface Snapshot {
   photos: PhotoMeta[];
 }
 
-/* Shapes of /api/v1/export (see rimon-fit/src/server/data/backup.ts). */
+/* Shapes of /api/v1/snapshot (see rimon-fit/src/app/api/v1/snapshot/route.ts and server/data/backup.ts). */
 interface ExportSet {
   id: string;
   position: number;
@@ -115,33 +132,43 @@ interface ExportSession {
   note: string | null;
   exercises: ExportSessionExercise[];
 }
-export interface ExportBody {
-  settings: (Settings & Record<string, unknown>) | null;
+export interface SnapshotBody {
+  settings: (Partial<Settings> & Record<string, unknown>) | null;
   templates: TemplateSet;
   sessions: ExportSession[];
   bodyWeights: WeightRow[];
   dailyLogs: DailyRow[];
   cardio: (CardioRow & Record<string, unknown>)[];
   measurements: (MeasurementRow & Record<string, unknown>)[];
+  account?: Account | null;
+  split?: unknown;
+  restDays?: unknown;
+  units?: UnitSystem;
+  locked?: string[];
 }
 
-function pickSettings(s: Settings & Record<string, unknown>): Settings {
+function pickSettings(s: Partial<Settings> & Record<string, unknown>): Settings {
   return {
-    sex: s.sex,
-    birthYear: s.birthYear,
-    heightCm: s.heightCm,
-    startWeightKg: s.startWeightKg,
-    goalWeightKg: s.goalWeightKg,
-    activityFactor: s.activityFactor,
-    deficitKcal: s.deficitKcal,
-    proteinPerKg: s.proteinPerKg,
-    fatPerKg: s.fatPerKg,
-    rotationStart: s.rotationStart,
+    sex: s.sex ?? "male",
+    birthYear: s.birthYear ?? 1998,
+    heightCm: s.heightCm ?? 170,
+    startWeightKg: s.startWeightKg ?? 70,
+    goalWeightKg: s.goalWeightKg ?? s.startWeightKg ?? 70,
+    activityFactor: s.activityFactor ?? 1.55,
+    deficitKcal: s.deficitKcal ?? 0,
+    proteinPerKg: s.proteinPerKg ?? 2,
+    fatPerKg: s.fatPerKg ?? 0.8,
+    rotationStart: s.rotationStart ?? "2026-01-01",
     timezone: s.timezone || "Asia/Dhaka",
-    barKg: s.barKg,
-    plates: s.plates,
-    warmupRamp: s.warmupRamp,
+    barKg: s.barKg ?? 20,
+    plates: s.plates ?? [25, 20, 15, 10, 5, 2.5, 1.25],
+    warmupRamp: s.warmupRamp ?? true,
     lastDeload: s.lastDeload ?? null,
+    // accounts from before the goal-based maths keep their fixed deficit
+    goal: s.goal ?? "fat_loss",
+    calorieMode: s.calorieMode ?? "fixed",
+    experience: s.experience ?? "intermediate",
+    place: s.place ?? "gym",
   };
 }
 
@@ -175,20 +202,26 @@ export function sessionFromExport(s: ExportSession): WorkoutState {
   };
 }
 
-export function buildSnapshot(exp: ExportBody, library: Exercise[], photos: PhotoMeta[], fetchStartedAt: number): Snapshot {
-  if (!exp.settings) throw new Error("settings_missing");
+export function buildSnapshot(body: SnapshotBody, library: Exercise[], photos: PhotoMeta[], fetchStartedAt: number): Snapshot {
+  if (!body.settings) throw new Error("settings_missing");
   return {
     fetchStartedAt,
-    settings: pickSettings(exp.settings),
+    settings: pickSettings(body.settings),
+    // the server sends the parsed split; older payloads fall back to the stored settings copy
+    split: readSplit(body.split ?? body.settings.split),
+    restDays: readRestDays(body.restDays ?? body.settings.restDays),
+    units: body.units === "imperial" ? "imperial" : "metric",
+    locked: Array.isArray(body.locked) ? body.locked : [],
+    account: body.account ?? null,
     library,
-    templates: exp.templates,
-    sessions: exp.sessions.map(sessionFromExport),
-    weights: [...exp.bodyWeights].sort((a, b) => (a.date < b.date ? -1 : 1)),
-    daily: [...exp.dailyLogs].sort((a, b) => (a.date < b.date ? 1 : -1)),
-    cardio: exp.cardio
+    templates: body.templates,
+    sessions: body.sessions.map(sessionFromExport),
+    weights: [...body.bodyWeights].sort((a, b) => (a.date < b.date ? -1 : 1)),
+    daily: [...body.dailyLogs].sort((a, b) => (a.date < b.date ? 1 : -1)),
+    cardio: body.cardio
       .map((c) => ({ id: c.id, date: c.date, exerciseId: c.exerciseId, minutes: c.minutes, distanceKm: c.distanceKm, inclinePct: c.inclinePct, speedKmh: c.speedKmh, kcal: c.kcal, note: c.note }))
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
-    measurements: exp.measurements
+    measurements: body.measurements
       .map((m) => ({ date: m.date, waistCm: m.waistCm, chestCm: m.chestCm, armsCm: m.armsCm, thighsCm: m.thighsCm, neckCm: m.neckCm, hipsCm: m.hipsCm }))
       .sort((a, b) => (a.date < b.date ? -1 : 1)),
     photos,

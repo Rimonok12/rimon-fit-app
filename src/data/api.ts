@@ -3,17 +3,20 @@
  * baked in at build time (EXPO_PUBLIC_API_URL, default the live site).
  */
 import Constants from "expo-constants";
+import { DEFAULT_API_URL } from "@/config/brand";
+import type { ProFeature } from "@/shared/entitlements";
 import type { Op } from "@/shared/workout-ops";
 import type { SendResult } from "./outbox";
 
 export const API_URL: string = (
   process.env.EXPO_PUBLIC_API_URL ||
   (Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl ||
-  "https://rimon.webchai.site"
+  DEFAULT_API_URL
 ).replace(/\/+$/, "");
 
 let token: string | null = null;
 const unauthorizedListeners = new Set<() => void>();
+const proRequiredListeners = new Set<(feature: ProFeature | undefined) => void>();
 
 export function setToken(value: string | null) {
   token = value;
@@ -33,6 +36,16 @@ function unauthorized() {
   unauthorizedListeners.forEach((l) => l());
 }
 
+/** Fires when a call answers 402 pro_required (a Pro feature on a free account): the app shows the upgrade sheet. */
+export function onProRequired(listener: (feature: ProFeature | undefined) => void): () => void {
+  proRequiredListeners.add(listener);
+  return () => proRequiredListeners.delete(listener);
+}
+
+export function proRequired(feature?: ProFeature) {
+  proRequiredListeners.forEach((l) => l(feature));
+}
+
 export type ApiResult<T> = { ok: true; data: T; status: number } | { ok: false; error: string; status: number; body?: Record<string, unknown> };
 
 export async function fetchWithTimeout(url: string, init: RequestInit, ms = 20000): Promise<Response> {
@@ -48,10 +61,12 @@ export async function fetchWithTimeout(url: string, init: RequestInit, ms = 2000
 /** One API call. Network failures come back as `{ ok: false, error: "offline", status: 0 }`. */
 export async function api<T = unknown>(
   path: string,
-  init: { method?: string; body?: unknown; form?: FormData; timeoutMs?: number; auth?: boolean } = {},
+  init: { method?: string; body?: unknown; form?: FormData; timeoutMs?: number; auth?: boolean; /** background reads: a 402 is expected, no sheet */ quiet402?: boolean; /** skip the HTTP cache (the version check) */ fresh?: boolean } = {},
 ): Promise<ApiResult<T>> {
   const headers: Record<string, string> = { accept: "application/json" };
   if (init.auth !== false && token) headers.authorization = `Bearer ${token}`;
+  // the native HTTP client keeps a small cache; a public answer with max-age would otherwise be reused
+  if (init.fresh) headers["cache-control"] = "no-cache";
   let body: BodyInit | undefined;
   if (init.form) body = init.form;
   else if (init.body !== undefined) {
@@ -68,6 +83,7 @@ export async function api<T = unknown>(
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) {
     if (res.status === 401 && init.auth !== false && token) unauthorized();
+    if (res.status === 402 && !init.quiet402) proRequired((data as { feature?: ProFeature })?.feature);
     return { ok: false, error: data?.error ?? "error", status: res.status, body: data as Record<string, unknown> };
   }
   return { ok: true, data, status: res.status };
@@ -76,7 +92,12 @@ export async function api<T = unknown>(
 /** Transport for the outbox: POST /api/v1/sync. */
 export async function sendOps(ops: Op[]): Promise<SendResult> {
   const r = await api<{ applied: string[]; rejected: { opId: string; error: string }[] }>("/sync", { body: { ops }, timeoutMs: 30000 });
-  if (r.ok) return { kind: "ok", applied: r.data.applied ?? [], rejected: r.data.rejected ?? [] };
+  if (r.ok) {
+    const rejected = r.data.rejected ?? [];
+    // a daily log made while Pro was open, sent after it ended: the data is refused, show the upgrade sheet
+    if (rejected.some((x) => x.error === "pro_required")) proRequired("daily_log");
+    return { kind: "ok", applied: r.data.applied ?? [], rejected };
+  }
   if (r.status === 401) return { kind: "auth" };
   return { kind: "network" };
 }

@@ -1,0 +1,38 @@
+import { defineDict } from "../core";
+
+export const contact = defineDict({
+  en: {
+    title: "Contact us",
+    description: "Questions, payment issues, refunds or account deletion: send us a message.",
+    intro: "Write to us about anything: a payment that has not opened Pro, a refund, deleting your account, or an idea for the app. We usually reply within one working day.",
+    name: "Your name",
+    contact: "Mobile number or email to reply to",
+    message: "Message",
+    messageHint: "For payments, include the bKash TrxID.",
+    website: "Leave this empty",
+    send: "Send message",
+    sending: "Sending…",
+    sent: "Thanks! Your message is in. We will reply soon.",
+    error: "Could not send. Check the fields and try again.",
+    limited: "Too many messages from this network. Please try again later.",
+    offline: "You seem to be offline. Try again when you are connected.",
+    home: "Home",
+  },
+  bn: {
+    title: "যোগাযোগ",
+    description: "প্রশ্ন, পেমেন্টের সমস্যা, রিফান্ড বা অ্যাকাউন্ট মোছা: আমাদের লিখুন।",
+    intro: "যেকোনো বিষয়ে লিখুন: পেমেন্ট করেও Pro চালু হয়নি, রিফান্ড, অ্যাকাউন্ট মোছা, বা অ্যাপ নিয়ে কোনো আইডিয়া। সাধারণত এক কর্মদিবসের মধ্যে উত্তর দিই।",
+    name: "আপনার নাম",
+    contact: "উত্তর পাওয়ার মোবাইল নম্বর বা ইমেইল",
+    message: "বার্তা",
+    messageHint: "পেমেন্টের ব্যাপারে হলে বিকাশ TrxID লিখুন।",
+    website: "এটা খালি রাখুন",
+    send: "বার্তা পাঠান",
+    sending: "পাঠানো হচ্ছে…",
+    sent: "ধন্যবাদ! আপনার বার্তা পেয়েছি। শিগগিরই উত্তর দেব।",
+    error: "পাঠানো যায়নি। ঘরগুলো দেখে আবার চেষ্টা করুন।",
+    limited: "এই নেটওয়ার্ক থেকে অনেক বার্তা এসেছে। একটু পরে আবার চেষ্টা করুন।",
+    offline: "মনে হচ্ছে আপনি অফলাইনে। সংযোগ পেলে আবার চেষ্টা করুন।",
+    home: "হোম",
+  },
+});

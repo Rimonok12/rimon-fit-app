@@ -1,14 +1,16 @@
 {
-  "name": "rimon-fit-app",
-  "version": "0.2.0",
+  "name": "repup-android",
+  "version": "0.3.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@expo-google-fonts/anek-bangla": "^0.4.1",
     "@expo-google-fonts/manrope": "^0.4.3",
     "@react-native-community/datetimepicker": "9.2.1",
     "expo": "~58.1.4",
     "expo-asset": "~58.0.21",
     "expo-audio": "~58.0.12",
     "expo-build-properties": "~58.0.12",
+    "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-file-system": "~58.0.18",
@@ -53,10 +55,13 @@
     "lint": "eslint .",
     "test": "vitest run",
     "check": "npm run typecheck && npm run lint && npm test",
-    "icons": "node scripts/icons.mjs",
+    "icons": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/icons.mts",
     "shared:diff": "diff -r --exclude=*.d.ts ../rimon-fit/src/domain src/shared && echo shared modules match the web app",
-    "prebuild": "expo prebuild --platform android --clean"
+    "i18n:diff": "diff ../rimon-fit/src/lib/i18n/core.ts src/i18n/core.ts && for f in src/i18n/dict/*.ts; do diff ../rimon-fit/src/lib/i18n/dict/$(basename $f) $f || exit 1; done && echo dictionaries match the web app",
+    "prebuild": "expo prebuild --platform android --clean",
+    "apk": "bash scripts/build-apk.sh",
+    "release-key": "bash scripts/make-release-key.sh"
   },
   "private": true,
-  "description": "Rimon Fit for Android: offline-first gym training log (Expo)."
+  "description": "RepUp for Android: offline-first gym training log (Expo)."
 }

@@ -5,6 +5,11 @@
  * foreground the bar itself chimes and vibrates, and the notification is
  * kept quiet.
  */
+import { BRAND } from "@/config/brand";
+import { getState } from "@/data/store";
+import { translator } from "@/i18n/core";
+import { workout } from "@/i18n/dict/workout";
+import { native } from "@/i18n/native";
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance, AndroidNotificationPriority, AndroidNotificationVisibility, SchedulableTriggerInputTypes } from "expo-notifications";
@@ -50,12 +55,20 @@ Notifications.setNotificationHandler({
   },
 });
 
-let channelReady = false;
+/** Notification words in the app's current language. */
+function words() {
+  const lang = getState().lang;
+  return { t: translator(native, lang), tw: translator(workout, lang), lang };
+}
+
+let channelLang: string | null = null;
 async function ensureChannel() {
-  if (channelReady || Platform.OS !== "android") return;
+  const { t, lang } = words();
+  // the channel name follows the language (re-saving the same channel id only renames it)
+  if (channelLang === lang || Platform.OS !== "android") return;
   await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-    name: "Rest timer",
-    description: "Tells you when your rest between sets is over.",
+    name: t("rest.channel"),
+    description: t("rest.channelAbout"),
     importance: AndroidImportance.HIGH,
     sound: "rest_over.wav",
     vibrationPattern: [0, 250, 120, 250, 120, 400],
@@ -63,7 +76,7 @@ async function ensureChannel() {
     lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
     showBadge: false,
   });
-  channelReady = true;
+  channelLang = lang;
 }
 
 /** Asks for notification permission once (Android 13+). */
@@ -86,7 +99,14 @@ async function scheduleEnd(endsAt: number, label: string) {
     if (!(await ensureNotificationPermission())) return;
     await Notifications.scheduleNotificationAsync({
       identifier: NOTIFICATION_ID,
-      content: { title: "Rest over", body: `${label}. Next set.`, sound: "rest_over.wav", priority: AndroidNotificationPriority.MAX, color: "#c5ec4a", data: { kind: "rest" } },
+      content: {
+        title: words().tw("rest.over"),
+        body: words().t("rest.notifBody", { label }),
+        sound: "rest_over.wav",
+        priority: AndroidNotificationPriority.MAX,
+        color: BRAND.colors.lime,
+        data: { kind: "rest" },
+      },
       trigger: { type: SchedulableTriggerInputTypes.DATE, date: endsAt, channelId: CHANNEL_ID },
     });
   } catch {}

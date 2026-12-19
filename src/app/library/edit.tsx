@@ -4,16 +4,19 @@ import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { haptics } from "@/device/haptics";
 import { api } from "@/data/api";
-import { refresh, useData } from "@/data/store";
+import { refresh, useCan, useData } from "@/data/store";
+import { common } from "@/i18n/dict/common";
+import { library as libraryDict } from "@/i18n/dict/library";
+import { equipmentLabel, muscleLabel } from "@/i18n/format";
+import { native } from "@/i18n/native";
+import { useLang, useT } from "@/i18n/use";
 import { CATEGORIES, EQUIPMENT, LOAD_TYPES, MUSCLES, PATTERNS, type Category, type Equipment, type LoadType, type Muscle, type Pattern } from "@/shared/library-types";
-import { EQUIPMENT_LABELS, MUSCLE_LABELS } from "@/shared/muscles";
 import type { Exercise } from "@/shared/plan";
 import { LoadingScreen } from "@/features/loading";
+import { ProLock } from "@/features/pro";
 import { Field, Input, Stepper, SwitchRow } from "@/ui/controls";
 import { Button, Card, Chip, Txt } from "@/ui/kit";
 import { Screen } from "@/ui/screen";
-
-const LOAD_LABELS: Record<LoadType, string> = { weight: "Weight × reps", bodyweight: "Bodyweight reps (+kg)", duration: "Hold for time", cardio: "Cardio (minutes)" };
 
 function ChipRow<T extends string>({ values, value, label, onChange }: { values: readonly T[]; value: T; label: (v: T) => string; onChange: (v: T) => void }) {
   return (
@@ -31,11 +34,24 @@ export default function EditExercise() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const data = useData();
   const existing = id ? (data?.libraryById.get(id) ?? null) : null;
+  const canCustom = useCan("custom_exercises");
+  const t = useT(libraryDict);
   if (!data) return <LoadingScreen />;
+  if (!canCustom) {
+    return (
+      <Screen title={t("newExercise")} back tabs={false} refreshable={false}>
+        <ProLock title={t("lockTitle")} body={t("lockBody")} feature="custom_exercises" />
+      </Screen>
+    );
+  }
   return <Form key={existing?.id ?? "new"} existing={existing && existing.custom ? existing : null} />;
 }
 
 function Form({ existing }: { existing: Exercise | null }) {
+  const t = useT(libraryDict);
+  const tc = useT(common);
+  const tn = useT(native);
+  const { lang } = useLang();
   const [name, setName] = useState(existing?.name ?? "");
   const [category, setCategory] = useState<Category>(existing?.category ?? "strength");
   const [muscle, setMuscle] = useState<Muscle>(existing?.muscle ?? "chest");
@@ -56,7 +72,7 @@ function Form({ existing }: { existing: Exercise | null }) {
 
   const submit = async () => {
     if (name.trim().length < 2) {
-      setError("Give it a name (at least 2 letters).");
+      setError(tn("lib.nameShort"));
       return;
     }
     setBusy(true);
@@ -79,7 +95,7 @@ function Form({ existing }: { existing: Exercise | null }) {
     const r = existing ? await api(`/exercises/${existing.id}`, { method: "PATCH", body: { custom: body } }) : await api<{ id: string }>("/exercises", { body });
     setBusy(false);
     if (!r.ok) {
-      setError(r.error === "offline" ? "You are offline. Adding an exercise needs a connection." : "Check the fields and try again.");
+      if (r.status !== 402) setError(r.error === "offline" ? t("offline") : t("checkFields"));
       return;
     }
     haptics.success();
@@ -89,62 +105,62 @@ function Form({ existing }: { existing: Exercise | null }) {
   };
 
   return (
-    <Screen title={existing ? "Edit exercise" : "New exercise"} subtitle="Your own exercise, private to you." back tabs={false} refreshable={false}>
+    <Screen title={existing ? t("editExercise") : t("newExercise")} subtitle={tn("lib.editSub")} back tabs={false} refreshable={false}>
       <View style={{ gap: 14 }}>
         <Card>
           <View style={{ gap: 18 }}>
-            <Field label="Name">
-              <Input value={name} onChangeText={setName} placeholder="Belt squat" maxLength={80} accessibilityLabel="Name" testID="exercise-name" />
+            <Field label={t("name")}>
+              <Input value={name} onChangeText={setName} placeholder={t("namePh")} maxLength={80} accessibilityLabel={t("name")} testID="exercise-name" />
             </Field>
-            <Field label="Type">
-              <ChipRow values={CATEGORIES} value={category} label={(v) => v[0]!.toUpperCase() + v.slice(1)} onChange={setCategory} />
+            <Field label={t("type")}>
+              <ChipRow values={CATEGORIES} value={category} label={(v) => t(`cat.${v}`)} onChange={setCategory} />
             </Field>
-            <Field label="Main muscle">
-              <ChipRow values={MUSCLES} value={muscle} label={(v) => MUSCLE_LABELS[v]} onChange={setMuscle} />
+            <Field label={t("mainMuscle")}>
+              <ChipRow values={MUSCLES} value={muscle} label={(v) => muscleLabel(v, lang)} onChange={setMuscle} />
             </Field>
-            <Field label="Equipment">
-              <ChipRow values={EQUIPMENT} value={equipment} label={(v) => EQUIPMENT_LABELS[v]} onChange={setEquipment} />
+            <Field label={t("equipment")}>
+              <ChipRow values={EQUIPMENT} value={equipment} label={(v) => equipmentLabel(v, lang)} onChange={setEquipment} />
             </Field>
             {category === "strength" ? (
-              <Field label="Movement">
-                <ChipRow values={PATTERNS.filter((p) => p !== "cardio" && p !== "mobility")} value={pattern} label={(v) => v.replace(/_/g, " ")} onChange={setPattern} />
+              <Field label={t("movement")}>
+                <ChipRow values={PATTERNS.filter((p) => p !== "cardio" && p !== "mobility")} value={pattern} label={(v) => t(`pat.${v}`)} onChange={setPattern} />
               </Field>
             ) : null}
-            <Field label="Also works (up to 4)">
+            <Field label={t("alsoWorks")}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
                 {MUSCLES.filter((m) => m !== muscle && m !== "cardio" && m !== "full_body").map((m) => (
-                  <Chip key={m} label={MUSCLE_LABELS[m]} active={secondary.includes(m)} onPress={() => toggleSecondary(m)} />
+                  <Chip key={m} label={muscleLabel(m, lang)} active={secondary.includes(m)} onPress={() => toggleSecondary(m)} />
                 ))}
               </View>
             </Field>
             {category !== "cardio" ? (
-              <Field label="How it is logged">
-                <ChipRow values={LOAD_TYPES.filter((l) => l !== "cardio")} value={loadType} label={(v) => LOAD_LABELS[v]} onChange={setLoadType} />
+              <Field label={t("loggedHow")}>
+                <ChipRow values={LOAD_TYPES.filter((l) => l !== "cardio")} value={loadType} label={(v) => t(`load.${v}`)} onChange={setLoadType} />
               </Field>
             ) : null}
-            <SwitchRow label="Multi-joint" hint="Gets warm-up sets and longer rest." value={compound} onChange={setCompound} />
-            <Field label="Form cues" hint="One per line, up to 5.">
-              <Input value={cues} onChangeText={setCues} multiline accessibilityLabel="Form cues" />
+            <SwitchRow label={t("multiJoint")} hint={tn("lib.multiJointHint")} value={compound} onChange={setCompound} />
+            <Field label={t("cues")} hint={t("cuesHint")}>
+              <Input value={cues} onChangeText={setCues} multiline accessibilityLabel={t("cues")} />
             </Field>
           </View>
         </Card>
         <Card>
           <View style={{ gap: 18 }}>
-            <Field label="Rest (seconds)">
-              <Stepper value={restSec} onChange={setRest} step={15} min={0} max={600} decimals={0} label="Rest" />
+            <Field label={t("restSec")}>
+              <Stepper value={restSec} onChange={setRest} step={15} min={0} max={600} decimals={0} label={t("rest")} />
             </Field>
-            <Field label="Weight step (kg)">
-              <Stepper value={increment} onChange={setIncrement} step={0.25} min={0} max={20} label="Weight step" />
+            <Field label={t("weightStep", { unit: tc("unit.kg") })}>
+              <Stepper value={increment} onChange={setIncrement} step={0.25} min={0} max={20} label={t("weightStepLabel")} />
             </Field>
             <View style={{ flexDirection: "row", gap: 12 }}>
               <View style={{ flex: 1 }}>
-                <Field label="Reps: bottom">
-                  <Stepper size="sm" value={repMin} onChange={setRepMin} step={1} min={1} max={50} decimals={0} label="Bottom of rep range" />
+                <Field label={t("repBottom")}>
+                  <Stepper size="sm" value={repMin} onChange={setRepMin} step={1} min={1} max={50} decimals={0} label={t("repBottomLabel")} />
                 </Field>
               </View>
               <View style={{ flex: 1 }}>
-                <Field label="Reps: top">
-                  <Stepper size="sm" value={repMax} onChange={setRepMax} step={1} min={1} max={100} decimals={0} label="Top of rep range" />
+                <Field label={t("repTop")}>
+                  <Stepper size="sm" value={repMax} onChange={setRepMax} step={1} min={1} max={100} decimals={0} label={t("repTopLabel")} />
                 </Field>
               </View>
             </View>
@@ -155,7 +171,7 @@ function Form({ existing }: { existing: Exercise | null }) {
             {error}
           </Txt>
         ) : null}
-        <Button label={existing ? "Save changes" : "Create exercise"} size="lg" busy={busy} onPress={() => void submit()} testID="save-exercise" />
+        <Button label={existing ? t("saveChanges") : t("create")} size="lg" busy={busy} onPress={() => void submit()} testID="save-exercise" />
       </View>
     </Screen>
   );

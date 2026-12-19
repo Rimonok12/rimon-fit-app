@@ -1,9 +1,9 @@
 /**
- * Default A/B templates for the three-day rotation. The owner can edit them
- * (reorder, add, remove, set counts, supersets); these are only the starting
- * point copied into the database for a new user.
+ * The owner's A/B templates for the 3-Day Rotation. They can be edited
+ * (reorder, add, remove, set counts, supersets); these are the starting
+ * point the "3-Day Rotation" preset copies for a gym lifter.
  */
-import type { DayType, Variant } from "./rotation";
+import type { DAY_TYPES, DayType, Variant } from "./rotation";
 
 export interface TemplateItem {
   exerciseId: string;
@@ -13,11 +13,12 @@ export interface TemplateItem {
   group?: string | null;
 }
 
+/** Templates per day type of the user's split. */
 export type TemplateSet = Record<DayType, Record<Variant, TemplateItem[]>>;
 
 const t = (exerciseId: string, sets = 3, group: string | null = null): TemplateItem => ({ exerciseId, sets, group });
 
-export const DEFAULT_TEMPLATES: TemplateSet = {
+export const DEFAULT_TEMPLATES: Record<(typeof DAY_TYPES)[number], Record<Variant, TemplateItem[]>> = {
   back_biceps: {
     A: [
       t("lat-pulldown", 4),

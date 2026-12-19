@@ -4,10 +4,15 @@
  */
 import { ChevronRight, Search } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, View } from "react-native";
+import { Text } from "@/ui/text";
 import { filterLibrary, type LibraryFilter } from "@/shared/library";
 import type { Equipment } from "@/shared/library-types";
-import { EQUIPMENT_LABELS, GROUP_LABELS, MUSCLE_LABELS, VOLUME_GROUPS } from "@/shared/muscles";
+import { workout } from "@/i18n/dict/workout";
+import { equipmentLabel, groupLabel, muscleLabel } from "@/i18n/format";
+import { native } from "@/i18n/native";
+import { useLang, useT } from "@/i18n/use";
+import { EQUIPMENT_LABELS, VOLUME_GROUPS } from "@/shared/muscles";
 import type { Exercise } from "@/shared/plan";
 import { Input, Sheet } from "@/ui/controls";
 import { MuscleMap } from "@/ui/graphics";
@@ -17,12 +22,8 @@ import { useTheme } from "@/ui/theme-context";
 
 export type GroupChip = NonNullable<LibraryFilter["group"]> | "all";
 
-export const GROUP_CHIPS: { value: GroupChip; label: string }[] = [
-  { value: "all", label: "All" },
-  ...VOLUME_GROUPS.map((g) => ({ value: g as GroupChip, label: GROUP_LABELS[g] })),
-  { value: "cardio", label: "Cardio" },
-  { value: "mobility", label: "Mobility" },
-];
+export const GROUP_CHIPS: GroupChip[] = ["all", ...VOLUME_GROUPS, "cardio", "mobility"];
+const EQUIPMENT = Object.keys(EQUIPMENT_LABELS) as Equipment[];
 
 export function useExerciseFilter(library: Exercise[], opts: { exclude?: Set<string>; categories?: Exercise["category"][]; showArchived?: boolean } = {}) {
   const [query, setQuery] = useState("");
@@ -38,21 +39,23 @@ export function useExerciseFilter(library: Exercise[], opts: { exclude?: Set<str
 
 export function FilterBar({ f }: { f: ReturnType<typeof useExerciseFilter> }) {
   const { c } = useTheme();
+  const t = useT(workout);
+  const { lang } = useLang();
   return (
     <View style={{ gap: 10 }}>
       <View style={{ justifyContent: "center" }}>
         <Search size={18} color={c.mutedForeground} style={{ position: "absolute", left: 16, zIndex: 1 }} />
-        <Input value={f.query} onChangeText={f.setQuery} placeholder="Search 180+ exercises" accessibilityLabel="Search exercises" returnKeyType="search" style={{ paddingLeft: 44, backgroundColor: c.soft }} testID="exercise-search" />
+        <Input value={f.query} onChangeText={f.setQuery} placeholder={t("picker.placeholder")} accessibilityLabel={t("picker.search")} returnKeyType="search" style={{ paddingLeft: 44, backgroundColor: c.soft }} testID="exercise-search" />
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }} keyboardShouldPersistTaps="handled">
         {GROUP_CHIPS.map((g) => (
-          <Chip key={g.value} label={g.label} active={f.group === g.value} onPress={() => f.setGroup(g.value)} />
+          <Chip key={g} label={g === "all" ? t("picker.all") : groupLabel(g, lang)} active={f.group === g} onPress={() => f.setGroup(g)} />
         ))}
       </ScrollView>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }} keyboardShouldPersistTaps="handled">
-        <Chip label="Any equipment" active={f.equipment === ""} onPress={() => f.setEquipment("")} />
-        {(Object.entries(EQUIPMENT_LABELS) as [Equipment, string][]).map(([k, v]) => (
-          <Chip key={k} label={v} active={f.equipment === k} onPress={() => f.setEquipment(f.equipment === k ? "" : k)} />
+        <Chip label={t("picker.anyEquipment")} active={f.equipment === ""} onPress={() => f.setEquipment("")} />
+        {EQUIPMENT.map((k) => (
+          <Chip key={k} label={equipmentLabel(k, lang)} active={f.equipment === k} onPress={() => f.setEquipment(f.equipment === k ? "" : k)} />
         ))}
       </ScrollView>
     </View>
@@ -61,6 +64,9 @@ export function FilterBar({ f }: { f: ReturnType<typeof useExerciseFilter> }) {
 
 export function ExerciseRow({ ex, onPress, chevron = false, index }: { ex: Exercise; onPress: () => void; chevron?: boolean; index?: number }) {
   const { c } = useTheme();
+  const t = useT(workout);
+  const tn = useT(native);
+  const { lang } = useLang();
   return (
     <Press onPress={onPress} scaleTo={0.98} accessibilityRole="button" accessibilityLabel={ex.name} testID={index !== undefined ? `swap-option-${index}` : `exercise-row-${ex.id}`} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, minHeight: 64 }}>
       {index !== undefined ? (
@@ -79,14 +85,14 @@ export function ExerciseRow({ ex, onPress, chevron = false, index }: { ex: Exerc
           </Txt>
           {ex.custom ? (
             <View style={{ backgroundColor: c.muted, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 2 }}>
-              <Text style={{ fontFamily: FONT.bold, fontSize: 10, color: c.mutedForeground, letterSpacing: 0.6 }}>MINE</Text>
+              <Text style={{ fontFamily: FONT.bold, fontSize: 10, color: c.mutedForeground, letterSpacing: 0.6 }}>{t("picker.mine").toUpperCase()}</Text>
             </View>
           ) : null}
         </View>
         <Txt variant="small" tone="muted" numberOfLines={1}>
-          {MUSCLE_LABELS[ex.muscle]} · {EQUIPMENT_LABELS[ex.equipment]}
-          {ex.injured ? " · pain flagged" : ""}
-          {ex.archived ? " · archived" : ""}
+          {muscleLabel(ex.muscle, lang)} · {equipmentLabel(ex.equipment, lang)}
+          {ex.injured ? ` · ${t("picker.pain")}` : ""}
+          {ex.archived ? ` · ${tn("picker.archived")}` : ""}
         </Txt>
       </View>
       {chevron ? <ChevronRight size={18} color={c.mutedForeground} /> : null}
@@ -121,6 +127,8 @@ export function ExercisePickerSheet({
 
 export function PickerBody({ library, exclude, categories, onPick }: { library: Exercise[]; exclude?: Set<string>; categories?: Exercise["category"][]; onPick: (ex: Exercise) => void }) {
   const { c } = useTheme();
+  const t = useT(workout);
+  const tn = useT(native);
   const f = useExerciseFilter(library, { exclude, categories });
   const shown = f.items.slice(0, 80);
   return (
@@ -134,12 +142,12 @@ export function PickerBody({ library, exclude, categories, onPick }: { library: 
         ))}
         {f.items.length === 0 ? (
           <Txt variant="small" tone="muted" style={{ textAlign: "center", paddingVertical: 28 }}>
-            Nothing matches. Try another word or filter.
+            {t("picker.empty")}
           </Txt>
         ) : null}
         {f.items.length > shown.length ? (
           <Txt variant="caption" tone="muted" style={{ textAlign: "center", paddingVertical: 12 }}>
-            {f.items.length - shown.length} more. Search or filter to narrow down.
+            {tn("picker.more", { n: f.items.length - shown.length })}
           </Txt>
         ) : null}
       </View>

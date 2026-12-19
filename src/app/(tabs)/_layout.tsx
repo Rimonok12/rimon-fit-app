@@ -1,19 +1,22 @@
 import { Tabs, type BottomTabBarProps } from "expo-router/js-tabs";
 import { ChartNoAxesCombined, Dumbbell, History, LayoutGrid, UtensilsCrossed, type LucideIcon } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { Text } from "@/ui/text";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { haptics } from "@/device/haptics";
+import { common } from "@/i18n/dict/common";
+import { useT } from "@/i18n/use";
 import { FONT } from "@/ui/theme";
 import { useTheme } from "@/ui/theme-context";
 
-const TABS: Record<string, { label: string; icon: LucideIcon }> = {
-  index: { label: "Today", icon: Dumbbell },
-  history: { label: "History", icon: History },
-  progress: { label: "Progress", icon: ChartNoAxesCombined },
-  calories: { label: "Calories", icon: UtensilsCrossed },
-  more: { label: "More", icon: LayoutGrid },
+const TABS: Record<string, { label: "nav.today" | "nav.history" | "nav.progress" | "nav.calories" | "nav.more"; icon: LucideIcon }> = {
+  index: { label: "nav.today", icon: Dumbbell },
+  history: { label: "nav.history", icon: History },
+  progress: { label: "nav.progress", icon: ChartNoAxesCombined },
+  calories: { label: "nav.calories", icon: UtensilsCrossed },
+  more: { label: "nav.more", icon: LayoutGrid },
 };
 
 export const TAB_BAR_HEIGHT = 72;
@@ -21,6 +24,7 @@ export const TAB_BAR_HEIGHT = 72;
 /** Bottom tab bar with a lime pill that slides to the active tab. */
 function TabBar({ state, navigateToTab }: BottomTabBarProps) {
   const { c, dark } = useTheme();
+  const t = useT(common);
   const insets = useSafeAreaInsets();
   const [width, setWidth] = useState(0);
   const tabW = width / state.routes.length;
@@ -58,7 +62,7 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
             key={route.key}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
-            accessibilityLabel={meta.label}
+            accessibilityLabel={t(meta.label)}
             testID={`tab-${route.name}`}
             onPress={() => {
               if (active) return;
@@ -68,7 +72,7 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
             style={{ flex: 1, alignItems: "center", paddingTop: 13, gap: 9 }}
           >
             <Icon size={22} color={active ? c.primaryForeground : c.mutedForeground} strokeWidth={active ? 2.5 : 2.1} />
-            <Text style={{ fontFamily: active ? FONT.bold : FONT.semibold, fontSize: 12, color: active ? c.foreground : c.mutedForeground }}>{meta.label}</Text>
+            <Text style={{ fontFamily: active ? FONT.bold : FONT.semibold, fontSize: 12, color: active ? c.foreground : c.mutedForeground }}>{t(meta.label)}</Text>
           </Pressable>
         );
       })}

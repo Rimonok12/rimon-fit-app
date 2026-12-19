@@ -10,7 +10,8 @@ import type { LoadType } from "@/shared/library-types";
 import { VOLUME_GROUPS, type VolumeGroup } from "@/shared/muscles";
 import type { Exercise } from "@/shared/plan";
 import { deloadAdvice, isStalled, sessionScore, type DeloadAdvice } from "@/shared/progression";
-import { projectSchedule, todayState, type DayType, type PlannedDay, type SessionRecord, type TodayState, type Variant } from "@/shared/rotation";
+import { isRestDay, projectSchedule, todayState, type DayType, type PlannedDay, type Rotation, type SessionRecord, type TodayState, type Variant } from "@/shared/rotation";
+import { rotationOf } from "@/shared/split";
 import { e1rm, scanRecords, setE1rm, weeklyVolume, type DatedSet, type LoggedSet, type SetKind, type VolumeSet } from "@/shared/strength";
 import { heatmap, trainingStreak, type HeatCell, type Streak } from "@/shared/streak";
 import type { WorkoutState } from "@/shared/workout-ops";
@@ -115,11 +116,19 @@ export function workoutContext(data: Data, excludeSessionId: string | null, now:
   };
 }
 
-export function greetingFor(hour: number): string {
-  if (hour < 5) return "Late night";
-  if (hour < 12) return "Good morning";
-  if (hour < 17) return "Good afternoon";
-  return "Good evening";
+export type GreetingKey = "greet.night" | "greet.morning" | "greet.afternoon" | "greet.evening" | "greet.rest";
+
+/** The greeting on Today (a key of the today dictionary). */
+export function greetingFor(hour: number): GreetingKey {
+  if (hour < 5) return "greet.night";
+  if (hour < 12) return "greet.morning";
+  if (hour < 17) return "greet.afternoon";
+  return "greet.evening";
+}
+
+/** The user's rotation: the server-defined split's day order and rest weekdays. */
+export function rotationFor(data: Data): Rotation {
+  return rotationOf(data.snapshot.split, data.snapshot.restDays);
 }
 
 export function hourIn(timeZone: string, now: Date): number {
@@ -136,35 +145,43 @@ export interface TodayView {
   weighIn: { today: number | null; latest: number | null; avg7: number | null };
   streak: Streak;
   deload: DeloadAdvice;
-  greeting: string;
+  greeting: GreetingKey;
+  rotation: Rotation;
 }
 
-/** Everything the Today screen needs (same as the web Today page). */
-export function todayView(data: Data, now: Date = new Date()): TodayView {
+/**
+ * Everything the Today screen needs (same as the web Today page), from the
+ * user's own split and rest days. Without progression hints (free) there is
+ * no stall list and no lighter-week advice.
+ */
+export function todayView(data: Data, now: Date = new Date(), opts: { hints?: boolean } = {}): TodayView {
+  const hints = opts.hints ?? true;
   const settings = data.snapshot.settings;
+  const rotation = rotationFor(data);
   const history = historyOf(data.sessions);
   const activeId = history.find((s) => s.status === "active")?.id ?? null;
-  const ctx = workoutContext(data, activeId, now);
+  const full = workoutContext(data, activeId, now);
+  const ctx = hints ? full : { ...full, stalled: [] };
   const today = ctx.today;
-  const state = todayState(history, settings.rotationStart, today);
+  const state = todayState(history, settings.rotationStart, today, rotation);
   const recentWeights = data.weights.filter((w) => w.date >= addDays(today, -30));
   const trained = new Set(history.filter((s) => s.status === "done").map((s) => s.date));
   const since = settings.lastDeload && settings.lastDeload > settings.rotationStart ? settings.lastDeload : settings.rotationStart;
-  const isFri = new Date(`${today}T00:00:00Z`).getUTCDay() === 5;
   return {
     ctx,
     state,
     active: state.kind === "active" ? (data.sessionById.get(state.sessionId) ?? null) : null,
     doneToday: state.kind === "done" ? (data.sessionById.get(state.sessionId) ?? null) : null,
-    schedule: projectSchedule(history, settings.rotationStart, today, 7),
+    schedule: projectSchedule(history, settings.rotationStart, today, 7, rotation),
     weighIn: {
       today: recentWeights.find((w) => w.date === today)?.weightKg ?? null,
       latest: recentWeights.at(-1)?.weightKg ?? settings.startWeightKg,
       avg7: sevenDayAverage(recentWeights, today),
     },
-    streak: trainingStreak(trained, today),
-    deload: deloadAdvice(since, today, ctx.stalled.length),
-    greeting: isFri ? "Rest and recover" : greetingFor(hourIn(settings.timezone, now)),
+    streak: trainingStreak(trained, today, rotation.restDays),
+    deload: hints ? deloadAdvice(since, today, full.stalled.length) : { kind: "none" },
+    greeting: isRestDay(today, rotation.restDays) ? "greet.rest" : greetingFor(hourIn(settings.timezone, now)),
+    rotation,
   };
 }
 
@@ -268,6 +285,10 @@ export interface ProgressView {
   workouts: { total: number; thisWeek: number };
   measurements: MeasurementRow[];
   whtr: number | null;
+  /** the basic weekly summary free accounts see: this training week's hard sets and volume */
+  week: { start: ISODate; hardSets: number; volumeKg: number };
+  /** latest weigh-ins, newest first */
+  weighIns: WeightRow[];
 }
 
 /** The Progress screen (same maths as the web Progress page). */
@@ -324,6 +345,7 @@ export function progressView(data: Data, now: Date = new Date()): ProgressView {
   const avgThen = sevenDayAverage(data.weights, addDays(today, -28));
   const measurements = data.snapshot.measurements;
   const latestM = measurements.at(-1);
+  const weekHard = sets.filter((s) => s.date >= thisWeek && s.kind !== "warmup");
 
   return {
     today,
@@ -334,18 +356,21 @@ export function progressView(data: Data, now: Date = new Date()): ProgressView {
     tonnage,
     prs,
     series,
-    heat: heatmap(setsByDate, start, today),
-    streak: trainingStreak(new Set(done.map((s) => s.date)), today),
+    heat: heatmap(setsByDate, start, today, data.snapshot.restDays),
+    streak: trainingStreak(new Set(done.map((s) => s.date)), today, data.snapshot.restDays),
     workouts: { total: done.length, thisWeek: done.filter((s) => s.date >= thisWeek).length },
     measurements,
     whtr: latestM?.waistCm ? waistToHeight(latestM.waistCm, settings.heightCm) : null,
+    week: { start: thisWeek, hardSets: weekHard.length, volumeKg: Math.round(weekHard.reduce((n, s) => n + Math.max(0, s.weightKg) * s.reps, 0)) },
+    weighIns: [...data.weights].reverse().slice(0, 10),
   };
 }
 
 export interface CaloriesView {
   today: ISODate;
   targets: Targets;
-  basedOn: string;
+  /** a key of the calories dictionary */
+  basedOn: "basedOn.avg" | "basedOn.start";
 }
 
 /** Calorie targets from the 7-day average weight (same as the web Calories page). */
@@ -364,11 +389,13 @@ export function caloriesView(settings: Settings, weights: WeightRow[], now: Date
       deficitKcal: settings.deficitKcal,
       proteinPerKgGoal: settings.proteinPerKg,
       fatPerKgBody: settings.fatPerKg,
+      calorieMode: settings.calorieMode,
+      goal: settings.goal,
     },
     weightKg,
     yearOf(today),
   );
-  return { today, targets, basedOn: avg !== null ? "7-day average weight" : "your starting weight" };
+  return { today, targets, basedOn: avg !== null ? "basedOn.avg" : "basedOn.start" };
 }
 
 /** Per-session history for one exercise (exercise detail screen). */

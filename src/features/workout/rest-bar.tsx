@@ -1,12 +1,15 @@
 /** Floating rest timer above the tab bar. */
 import { Minus, Plus, TimerReset, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
+import { Text } from "@/ui/text";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { restOverAlert, restTimer, useRest } from "@/device/rest-timer";
 import { Appear, IconButton } from "@/ui/kit";
 import { FONT, RADIUS } from "@/ui/theme";
 import { useTheme } from "@/ui/theme-context";
+import { workout } from "@/i18n/dict/workout";
+import { useT } from "@/i18n/use";
 
 function fmt(sec: number) {
   const s = Math.max(0, Math.ceil(sec));
@@ -14,6 +17,7 @@ function fmt(sec: number) {
 }
 
 export function RestTimerBar({ bottom }: { bottom: number }) {
+  const t = useT(workout);
   const { c, dark } = useTheme();
   const rest = useRest();
   const [now, setNow] = useState(() => Date.now());
@@ -57,7 +61,7 @@ export function RestTimerBar({ bottom }: { bottom: number }) {
     <Appear distance={40} duration={380} style={{ position: "absolute", left: 12, right: 12, bottom }}>
       <View
         accessibilityRole="timer"
-        accessibilityLabel={over ? "Rest over" : `Rest ${fmt(remaining)}`}
+        accessibilityLabel={over ? t("rest.over") : t("rest.left", { time: fmt(remaining) })}
         testID="rest-timer"
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
         style={{
@@ -78,20 +82,20 @@ export function RestTimerBar({ bottom }: { bottom: number }) {
         {!over ? <Animated.View style={[{ position: "absolute", top: 0, bottom: 0, left: 0, backgroundColor: c.primaryTint }, fillStyle]} /> : null}
         <TimerReset size={22} color={over ? c.primaryForeground : c.foreground} strokeWidth={2.3} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={{ fontFamily: FONT.extrabold, fontSize: 24, letterSpacing: -0.5, color: over ? c.primaryForeground : c.foreground, fontVariant: ["tabular-nums"] }}>{over ? "Go" : fmt(remaining)}</Text>
+          <Text style={{ fontFamily: FONT.extrabold, fontSize: 24, letterSpacing: -0.5, color: over ? c.primaryForeground : c.foreground, fontVariant: ["tabular-nums"] }}>{over ? t("rest.go") : fmt(remaining)}</Text>
           <Text numberOfLines={1} style={{ fontFamily: FONT.medium, fontSize: 13, color: over ? c.primaryForeground : c.mutedForeground, marginTop: -2 }}>
-            {over ? "Rest over, next set" : rest.label}
+            {over ? t("rest.next") : rest.label}
           </Text>
         </View>
         {!over ? (
           <>
-            <IconButton icon={Minus} label="15 seconds less" onPress={() => restTimer.add(-15)} />
-            <IconButton icon={Plus} label="15 seconds more" onPress={() => restTimer.add(15)} />
+            <IconButton icon={Minus} label={t("rest.less")} onPress={() => restTimer.add(-15)} />
+            <IconButton icon={Plus} label={t("rest.more")} onPress={() => restTimer.add(15)} />
           </>
         ) : null}
         <IconButton
           icon={X}
-          label={over ? "Dismiss" : "Skip rest"}
+          label={over ? t("rest.dismiss") : t("rest.skip")}
           onPress={() => restTimer.stop()}
           style={over ? { backgroundColor: "rgba(0,0,0,0.1)" } : undefined}
           color={over ? c.primaryForeground : undefined}

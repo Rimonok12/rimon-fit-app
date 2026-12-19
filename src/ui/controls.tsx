@@ -4,11 +4,14 @@
  */
 import { Minus, Plus, X } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BackHandler, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from "react-native";
+import { BackHandler, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from "react-native";
+import { Text } from "@/ui/text";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { haptics } from "@/device/haptics";
+import { common } from "@/i18n/dict/common";
+import { useT } from "@/i18n/use";
 import { IconButton, Press, Txt } from "./kit";
 import { FONT, RADIUS } from "./theme";
 import { useTheme } from "./theme-context";
@@ -48,6 +51,7 @@ export function Stepper({
   testID?: string;
 }) {
   const { c } = useTheme();
+  const t = useT(common);
   const [text, setText] = useState(fmt(value, decimals));
   const focused = useRef(false);
   const latest = useRef(value);
@@ -81,7 +85,7 @@ export function Stepper({
   const button = (dir: 1 | -1) => (
     <Press
       accessibilityRole="button"
-      accessibilityLabel={`${dir < 0 ? "Less" : "More"} ${label}`}
+      accessibilityLabel={t(dir < 0 ? "step.less" : "step.more", { label })}
       testID={testID ? `${testID}-${dir < 0 ? "minus" : "plus"}` : undefined}
       onPress={() => bump(dir)}
       onLongPress={() => startRepeat(dir)}
@@ -231,6 +235,7 @@ export function Sheet({
   description,
   children,
   scroll = true,
+  testID,
 }: {
   open: boolean;
   onClose: () => void;
@@ -238,8 +243,10 @@ export function Sheet({
   description?: string;
   children: ReactNode;
   scroll?: boolean;
+  testID?: string;
 }) {
   const { c } = useTheme();
+  const t = useT(common);
   const insets = useSafeAreaInsets();
   const [mounted, setMounted] = useState(open);
   const y = useSharedValue(800);
@@ -279,10 +286,11 @@ export function Sheet({
     <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType="none" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: "flex-end" }}>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.backdrop }, backdrop]}>
-          <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+          <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityRole="button" accessibilityLabel={t("act.close")} />
         </Animated.View>
         <Animated.View
           accessibilityViewIsModal
+          testID={testID}
           style={[{ backgroundColor: c.card, borderTopLeftRadius: 30, borderTopRightRadius: 30, maxHeight: "90%", paddingTop: 10 }, panel]}
         >
           <View style={{ alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: c.input, marginBottom: 6 }} />
@@ -297,7 +305,7 @@ export function Sheet({
                 </Txt>
               ) : null}
             </View>
-            <IconButton icon={X} label="Close" onPress={onClose} size={44} iconSize={19} />
+            <IconButton icon={X} label={t("act.close")} onPress={onClose} size={48} iconSize={19} testID="sheet-close" />
           </View>
           {scroll ? (
             <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} bounces={false}>

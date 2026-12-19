@@ -217,4 +217,67 @@ describe("outbox", () => {
     expect(maxInFlight).toBe(1);
     expect(box.current().pending).toBe(0);
   });
+
+  it("holds sending until the signed-in account is known, without showing an error", async () => {
+    const sent: string[] = [];
+    const box = new Outbox(new MemoryStorage(), async (ops) => {
+      sent.push(...ops.map((o) => o.opId));
+      return { kind: "ok", applied: ops.map((o) => o.opId), rejected: [] };
+    }, fakeClock().clock);
+    box.hold();
+    const a = op(1);
+    await box.enqueue(a);
+    await box.flush();
+    await settle();
+    expect(sent).toEqual([]);
+    expect(box.current().problem).toBeNull();
+    expect(box.current().pending).toBe(1);
+    box.resume();
+    await settle();
+    await settle();
+    expect(sent).toEqual([a.opId]);
+  });
+
+  it("drops another account's queue (and refused ops) when a different account signs in", async () => {
+    const storage = new MemoryStorage();
+    const sent: string[] = [];
+    const box = new Outbox(storage, async (ops) => {
+      sent.push(...ops.map((o) => o.opId));
+      return { kind: "ok", applied: ops.map((o) => o.opId), rejected: [] };
+    }, fakeClock().clock);
+    box.hold();
+    await box.enqueue(op(1));
+    await box.enqueue(op(2));
+    storage.failedRows.push({ op: op(3), error: "pro_required" });
+    await box.discardAll();
+    expect(box.current().pending).toBe(0);
+    expect(box.current().failed).toBe(0);
+    expect(await box.ops()).toEqual([]);
+    box.resume();
+    await settle();
+    expect(sent).toEqual([]);
+    // new changes after that go out normally
+    const b = op(4);
+    await box.enqueue(b);
+    await settle();
+    await settle();
+    expect(sent).toEqual([b.opId]);
+  });
+
+  it("a daily log refused with pro_required moves to the failed list, the rest is applied", async () => {
+    const daily: Op = { opId: randomUUID(), at: new Date().toISOString(), type: "daily.upsert", data: { date: "2026-12-19", kcal: 2000 } };
+    const box = new Outbox(new MemoryStorage(), async (ops) => ({
+      kind: "ok",
+      applied: ops.filter((o) => o.type !== "daily.upsert").map((o) => o.opId),
+      rejected: ops.filter((o) => o.type === "daily.upsert").map((o) => ({ opId: o.opId, error: "pro_required" })),
+    }), fakeClock().clock);
+    await box.enqueue(op(1));
+    await box.enqueue(daily);
+    await box.flush();
+    await settle();
+    expect(box.current().pending).toBe(0);
+    expect(box.current().failed).toBe(1);
+    expect((await box.failed())[0]!.error).toBe("pro_required");
+  });
 });
+

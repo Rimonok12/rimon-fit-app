@@ -8,6 +8,9 @@ import { useState, type ReactNode } from "react";
 import { RefreshControl, ScrollView, View, type ScrollViewInstance, type ScrollViewProps } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { refresh, useApp } from "@/data/store";
+import { common } from "@/i18n/dict/common";
+import { native } from "@/i18n/native";
+import { useLang, useT } from "@/i18n/use";
 import { Appear, IconButton, Press, Txt } from "./kit";
 import { FONT, RADIUS } from "./theme";
 import { useTheme } from "./theme-context";
@@ -17,26 +20,50 @@ export const TAB_BAR_SPACE = 36;
 
 export function ThemeToggle() {
   const { dark, toggle } = useTheme();
+  const t = useT(common);
   return (
     <Appear key={dark ? "moon" : "sun"} from="zoom" duration={280}>
-      <IconButton icon={dark ? Moon : Sun} label={dark ? "Switch to light mode" : "Switch to dark mode"} onPress={toggle} variant="muted" haptic="tap" />
+      <IconButton icon={dark ? Moon : Sun} label={dark ? t("theme.toLight") : t("theme.toDark")} onPress={toggle} variant="muted" haptic="tap" testID="theme-toggle" />
     </Appear>
+  );
+}
+
+/** বাংলা ⇄ English: saved on this phone and on the account (same button as the web app). */
+export function LangToggle() {
+  const { c } = useTheme();
+  const { lang, setLang } = useLang();
+  const t = useT(common);
+  return (
+    <Press
+      haptic="tap"
+      accessibilityRole="button"
+      accessibilityLabel={`${t("lang.short")}: ${t("lang.switchTo")}`}
+      testID="lang-toggle"
+      onPress={() => setLang(lang === "bn" ? "en" : "bn")}
+      style={{ minWidth: 48, height: 48, borderRadius: 24, paddingHorizontal: 12, backgroundColor: c.muted, alignItems: "center", justifyContent: "center" }}
+    >
+      <Txt variant="strong" style={{ fontSize: 15 }}>
+        {t("lang.short")}
+      </Txt>
+    </Press>
   );
 }
 
 /** Shows only while something waits to sync, or when signal or sign-in is missing. */
 export function SyncBadge() {
   const { c } = useTheme();
+  const t = useT(common);
+  const tn = useT(native);
   const sync = useApp((s) => s.sync);
   const offline = !sync.online || sync.problem === "network";
   if (sync.pending === 0 && sync.failed === 0 && !offline) return null;
   const Icon = sync.problem === "auth" ? KeyRound : sync.failed > 0 ? TriangleAlert : offline ? CloudOff : CloudUpload;
-  const text = sync.problem === "auth" ? "Sign in" : sync.failed > 0 ? `${sync.failed} failed` : sync.pending > 0 ? `${sync.pending} to sync` : "Offline";
+  const text = sync.problem === "auth" ? t("sync.signIn") : sync.failed > 0 ? tn("sync.failedN", { n: sync.failed }) : sync.pending > 0 ? t("sync.waiting", { n: sync.pending }) : t("sync.offline");
   return (
     <Appear from="fade" duration={220}>
       <Press
         accessibilityRole="button"
-        accessibilityLabel={`${text}. Tap to sync now.`}
+        accessibilityLabel={tn("sync.tap", { text })}
         testID="sync-badge"
         onPress={() => void refresh()}
         style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 36, borderRadius: RADIUS.pill, paddingHorizontal: 12, backgroundColor: sync.failed > 0 ? c.warnSoft : c.muted }}
@@ -73,6 +100,7 @@ export function Screen({
   scrollRef?: React.Ref<ScrollViewInstance>;
 }) {
   const { c } = useTheme();
+  const t = useT(common);
   const insets = useSafeAreaInsets();
   const [pulling, setPulling] = useState(false);
   const onRefresh = () => {
@@ -94,7 +122,7 @@ export function Screen({
         <View style={{ marginBottom: 18 }}>
           {back ? (
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6, marginLeft: -6 }}>
-              <IconButton icon={ChevronLeft} label="Back" variant="plain" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} iconSize={26} />
+              <IconButton icon={ChevronLeft} label={t("act.back")} variant="plain" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} iconSize={26} />
               <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>{right}</View>
             </View>
           ) : null}

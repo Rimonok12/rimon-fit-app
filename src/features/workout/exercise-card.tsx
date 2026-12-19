@@ -5,12 +5,19 @@
  */
 import { Check, ChevronDown, Ellipsis, Flame, Plus, Repeat2, Target, TrendingDown, TrendingUp, Trophy, X } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { Text } from "@/ui/text";
 import Animated, { LinearTransition, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 import { haptics } from "@/device/haptics";
-import { EQUIPMENT_LABELS, MUSCLE_LABELS } from "@/shared/muscles";
+import { useCan } from "@/data/store";
+import { cuesFor } from "@/i18n/cues";
+import type { T } from "@/i18n/core";
+import { common } from "@/i18n/dict/common";
+import { workout } from "@/i18n/dict/workout";
+import { equipmentLabel, muscleLabel } from "@/i18n/format";
+import { useLang, useT } from "@/i18n/use";
 import type { Exercise } from "@/shared/plan";
-import { formatKg } from "@/shared/progression";
+import type { Suggestion } from "@/shared/progression";
 import { e1rm, isTopSet, type SetKind } from "@/shared/strength";
 import { warmupRamp } from "@/shared/warmup";
 import type { SessionExerciseRow, SetRow } from "@/shared/workout-ops";
@@ -20,10 +27,25 @@ import { MuscleMap } from "@/ui/graphics";
 import { Appear, IconButton, Press, Txt } from "@/ui/kit";
 import { FONT, RADIUS } from "@/ui/theme";
 import { useTheme } from "@/ui/theme-context";
+import { useUnits, type Units } from "../app-hooks";
 import { suggestionFor, type Draft } from "./drafts";
 
 const KIND_ORDER: SetKind[] = ["working", "warmup", "drop", "failure"];
-const KIND_HELP: Record<SetKind, string> = { working: "Working set", warmup: "Warm-up set", drop: "Drop set", failure: "Set to failure" };
+
+/** The progression advice as a sentence in the reader's language (null when there is none). Same as the web card. */
+function suggestionText(t: T<(typeof workout)["en"]>, s: Suggestion, ex: Exercise, units: Units): string | null {
+  const range = { min: ex.repMin, max: ex.repMax };
+  if (s.reason === "none") return null;
+  if (ex.loadType === "duration") {
+    if (s.reason === "start") return t("sug.startHold", range);
+    return s.reason === "increase" ? t("sug.holdUp") : t("sug.holdRepeat");
+  }
+  if (s.reason === "start" || s.weightKg === null) return t("sug.start", range);
+  const load = { kg: units.w(s.weightKg), unit: units.label };
+  if (s.reason === "increase") return t("sug.increase", { ...load, max: ex.repMax });
+  if (s.reason === "reduce") return t("sug.reduce", { ...load, min: ex.repMin });
+  return t("sug.repeat", load);
+}
 
 export interface ExerciseCardProps {
   sx: SessionExerciseRow;
@@ -51,26 +73,33 @@ export interface ExerciseCardProps {
 export function ExerciseCard(p: ExerciseCardProps) {
   const { ex, sx, sets, drafts, last, best } = p;
   const { c, dark } = useTheme();
+  const t = useT(workout);
+  const tc = useT(common);
+  const { lang } = useLang();
+  const units = useUnits();
+  const hints = useCan("progression_hints");
   const [open, setOpen] = useState(false);
-  const suggestion = suggestionFor(ex, last);
+  const suggestion = suggestionFor(ex, last, units.unit);
+  const advice = hints ? suggestionText(t, suggestion, ex, units) : null;
   const prevTop = (last[0]?.sets ?? []).filter(isTopSet);
   const doneWorking = sets.filter((s) => s.kind !== "warmup").length;
   const allDone = drafts.length === 0 && sets.length > 0;
-  const firstDraftKg = drafts[0]?.weightKg ?? suggestion.weightKg ?? 0;
+  const firstDraftKg = drafts[0]?.weightKg ?? (hints ? suggestion.weightKg : prevTop[0]?.weightKg) ?? 0;
   const ramp = p.warmups && ex.compound && ex.loadType === "weight" && sets.length === 0 && firstDraftKg > 0 ? warmupRamp(firstDraftKg, ex.equipment) : [];
   const kgStep = ex.loadType === "bodyweight" ? ex.increment || 2.5 : ex.increment || 1;
   const kgMin = ex.loadType === "bodyweight" ? -150 : 0;
 
   let workingNo = 0;
   const labelFor = (kind: SetKind) => {
-    if (kind === "warmup") return "W";
-    if (kind === "drop") return "D";
+    if (kind === "warmup") return t("set.warmup");
+    if (kind === "drop") return t("set.drop");
     workingNo++;
     return String(workingNo);
   };
   let topIndex = -1;
   const SuggestIcon = suggestion.reason === "increase" ? TrendingUp : suggestion.reason === "reduce" ? TrendingDown : suggestion.reason === "start" ? Target : Repeat2;
-  const range = ex.loadType === "duration" ? `${ex.repMin}-${ex.repMax}s` : ex.loadType === "cardio" ? "min" : `${ex.repMin}-${ex.repMax}`;
+  const range = ex.loadType === "duration" ? t("secRange", { min: ex.repMin, max: ex.repMax }) : ex.loadType === "cardio" ? tc("unit.min") : `${ex.repMin}-${ex.repMax}`;
+  const cues = cuesFor(ex, lang);
 
   return (
     <View
@@ -88,7 +117,7 @@ export function ExerciseCard(p: ExerciseCardProps) {
           onPress={() => setOpen((o) => !o)}
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
-          accessibilityLabel={`${ex.name}, ${open ? "hide" : "show"} form cues`}
+          accessibilityLabel={ex.name}
           scaleTo={0.98}
           style={styles.headerMain}
         >
@@ -108,18 +137,18 @@ export function ExerciseCard(p: ExerciseCardProps) {
               <ChevronDown size={16} color={c.mutedForeground} style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }} />
             </View>
             <Txt variant="caption" tone="muted" numberOfLines={2} style={{ fontFamily: FONT.medium, fontSize: 13 }}>
-              {MUSCLE_LABELS[ex.muscle]} · {EQUIPMENT_LABELS[ex.equipment]} · {sx.targetSets}×{range}
+              {muscleLabel(ex.muscle, lang)} · {equipmentLabel(ex.equipment, lang)} · {sx.targetSets}×{range}
               {ex.machineSetting ? ` · ${ex.machineSetting}` : ""}
             </Txt>
           </View>
         </Press>
-        <IconButton icon={Repeat2} label={`Swap ${ex.name}`} onPress={p.onSwap} size={44} iconSize={18} />
-        <IconButton icon={Ellipsis} label={`More for ${ex.name}`} onPress={p.onMenu} size={44} iconSize={18} testID={`menu-${ex.id}`} />
+        <IconButton icon={Repeat2} label={t("swap", { name: ex.name })} onPress={p.onSwap} size={44} iconSize={18} />
+        <IconButton icon={Ellipsis} label={t("moreFor", { name: ex.name })} onPress={p.onMenu} size={44} iconSize={18} testID={`menu-${ex.id}`} />
       </View>
 
       {open ? (
         <Appear duration={260} style={[styles.cues, { backgroundColor: c.soft }]}>
-          {ex.cues.map((cue) => (
+          {cues.map((cue) => (
             <View key={cue} style={{ flexDirection: "row", gap: 9 }}>
               <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c.chart1, marginTop: 8 }} />
               <Txt variant="small" style={{ flex: 1 }}>
@@ -129,7 +158,7 @@ export function ExerciseCard(p: ExerciseCardProps) {
           ))}
           {ex.note ? (
             <Txt variant="small" tone="muted" style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 8 }}>
-              Note: {ex.note}
+              {t("note", { note: ex.note })}
             </Txt>
           ) : null}
         </Appear>
@@ -140,11 +169,11 @@ export function ExerciseCard(p: ExerciseCardProps) {
           {prevTop.length ? (
             <View style={[styles.badge, { backgroundColor: c.muted }]}>
               <Text style={[styles.badgeText, { color: c.mutedForeground }]} numberOfLines={2}>
-                Last: {prevTop.map((s) => (ex.loadType === "duration" ? `${s.reps}s` : `${formatKg(s.weightKg)}×${s.reps}`)).join(", ")}
+                {t("last", { list: prevTop.map((s) => (ex.loadType === "duration" ? t("secShort", { n: s.reps }) : `${units.w(s.weightKg)}×${s.reps}`)).join(", ") })}
               </Text>
             </View>
           ) : null}
-          {suggestion.message ? (
+          {advice ? (
             <View
               testID={`hint-${ex.id}`}
               style={[styles.badge, { backgroundColor: suggestion.reason === "increase" ? c.primary : suggestion.reason === "reduce" ? c.warnSoft : c.soft }]}
@@ -154,14 +183,14 @@ export function ExerciseCard(p: ExerciseCardProps) {
                 numberOfLines={2}
                 style={[styles.badgeText, { fontFamily: FONT.semibold, color: suggestion.reason === "increase" ? c.primaryForeground : suggestion.reason === "reduce" ? c.warn : c.foreground }]}
               >
-                {suggestion.message}
+                {advice}
               </Text>
             </View>
           ) : null}
-          {p.stalled ? (
-            <Press onPress={p.onSwap} style={[styles.badge, { backgroundColor: c.warnSoft }]} accessibilityRole="button" accessibilityLabel="Stalled for 3 sessions. Tap to try a variation.">
+          {p.stalled && hints ? (
+            <Press onPress={p.onSwap} style={[styles.badge, { backgroundColor: c.warnSoft }]} accessibilityRole="button" accessibilityLabel={t("stalled")}>
               <Flame size={14} color={c.warn} strokeWidth={2.5} />
-              <Text style={[styles.badgeText, { color: c.warn, fontFamily: FONT.semibold }]}>Stalled 3 sessions: try a variation</Text>
+              <Text style={[styles.badgeText, { color: c.warn, fontFamily: FONT.semibold }]}>{t("stalled")}</Text>
             </Press>
           ) : null}
         </View>
@@ -170,7 +199,7 @@ export function ExerciseCard(p: ExerciseCardProps) {
       {ramp.length ? (
         <View style={{ marginTop: 14 }}>
           <Txt variant="label" tone="muted" style={{ marginBottom: 8 }}>
-            Warm-up
+            {t("warmup")}
           </Txt>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {ramp.map((w) => (
@@ -179,11 +208,11 @@ export function ExerciseCard(p: ExerciseCardProps) {
                 haptic="tick"
                 onPress={() => p.onLogWarmup(w.weightKg, w.reps)}
                 accessibilityRole="button"
-                accessibilityLabel={`Log warm-up ${formatKg(w.weightKg)} kg for ${w.reps}`}
+                accessibilityLabel={t("logWarmup", { kg: units.w(w.weightKg), unit: units.label, reps: w.reps })}
                 style={[styles.warm, { borderColor: c.input }]}
               >
                 <Text style={[styles.warmText, { color: c.foreground }]}>
-                  {formatKg(w.weightKg)} × {w.reps}
+                  {units.w(w.weightKg)} × {w.reps}
                 </Text>
               </Press>
             ))}
@@ -191,7 +220,7 @@ export function ExerciseCard(p: ExerciseCardProps) {
         </View>
       ) : null}
 
-      <View style={{ marginTop: 12, gap: 6 }} accessibilityLabel={`${ex.name} sets`}>
+      <View style={{ marginTop: 12, gap: 6 }} accessibilityLabel={t("setsOf", { name: ex.name })}>
         {sets.map((s) => {
           const label = labelFor(s.kind);
           if (isTopSet(s)) topIndex++;
@@ -251,21 +280,21 @@ export function ExerciseCard(p: ExerciseCardProps) {
 
       <View style={styles.footer}>
         <View style={{ flexDirection: "row", alignItems: "center" }}>
-          <Press onPress={p.onAddSet} haptic="tick" accessibilityRole="button" accessibilityLabel={`Add a set to ${ex.name}`} style={styles.footBtn}>
+          <Press onPress={p.onAddSet} haptic="tick" accessibilityRole="button" accessibilityLabel={`${t("addSet")}: ${ex.name}`} style={styles.footBtn}>
             <Plus size={17} color={c.ink} strokeWidth={2.6} />
-            <Text style={[styles.footText, { color: c.ink }]}>Add set</Text>
+            <Text style={[styles.footText, { color: c.ink }]}>{t("addSet")}</Text>
           </Press>
           {drafts.length > 0 ? (
-            <Press onPress={p.onRemoveDraft} haptic="tick" accessibilityRole="button" accessibilityLabel={`Remove a set from ${ex.name}`} style={styles.footBtn}>
+            <Press onPress={p.onRemoveDraft} haptic="tick" accessibilityRole="button" accessibilityLabel={`${t("removeSet")}: ${ex.name}`} style={styles.footBtn}>
               <X size={17} color={c.mutedForeground} strokeWidth={2.6} />
-              <Text style={[styles.footText, { color: c.mutedForeground }]}>Remove set</Text>
+              <Text style={[styles.footText, { color: c.mutedForeground }]}>{t("removeSet")}</Text>
             </Press>
           ) : null}
         </View>
         {allDone ? (
           <Appear from="fade" duration={260} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingRight: 6 }}>
             <Check size={16} color={c.success} strokeWidth={3} />
-            <Text style={[styles.footText, { color: c.success }]}>Done</Text>
+            <Text style={[styles.footText, { color: c.success }]}>{tc("act.done")}</Text>
           </Appear>
         ) : null}
       </View>
@@ -309,9 +338,13 @@ function SetLine({
   testID?: string;
 }) {
   const { c } = useTheme();
+  const t = useT(workout);
+  const tc = useT(common);
+  const units = useUnits();
   const nextKind = KIND_ORDER[(KIND_ORDER.indexOf(kind) + 1) % KIND_ORDER.length]!;
   const showKg = ex.loadType === "weight" || ex.loadType === "bodyweight";
-  const repsLabel = ex.loadType === "duration" ? "sec" : ex.loadType === "cardio" ? "min" : "reps";
+  const repsLabel = ex.loadType === "duration" ? t("set.sec") : ex.loadType === "cardio" ? tc("unit.min") : tc("unit.reps");
+  const kindName = tc(`kind.${kind}`);
   const pop = useSharedValue(1);
   useEffect(() => {
     if (done) pop.set(withSequence(withTiming(0.7, { duration: 1 }), withSpring(1, { damping: 9, stiffness: 260 })));
@@ -325,14 +358,14 @@ function SetLine({
         onPress={() => onKind(nextKind)}
         haptic="tick"
         accessibilityRole="button"
-        accessibilityLabel={`${KIND_HELP[kind]}${pr ? ", personal record" : ""}. Tap to change type`}
+        accessibilityLabel={pr ? t("set.kindPr", { kind: kindName }) : t("set.kind", { kind: kindName })}
         style={[styles.kind, { backgroundColor: kindBg }]}
         hitSlop={6}
       >
         {pr ? <Trophy size={15} color={kindFg} strokeWidth={2.6} /> : <Text style={[styles.kindText, { color: kindFg }]}>{label}</Text>}
         {kind === "failure" ? (
           <View style={[styles.fail, { backgroundColor: c.danger }]}>
-            <Text style={styles.failText}>F</Text>
+            <Text style={styles.failText}>{t("set.failure")}</Text>
           </View>
         ) : null}
       </Press>
@@ -340,13 +373,13 @@ function SetLine({
         <Stepper
           style={{ flex: 1.12, minWidth: 0 }}
           size="sm"
-          value={weightKg}
-          onChange={onWeight}
-          step={kgStep}
-          min={kgMin}
-          max={1000}
-          label="kg"
-          suffix={prevKg !== undefined ? `last ${formatKg(prevKg)}` : ex.loadType === "bodyweight" ? "+kg" : "kg"}
+          value={units.toDisplay(weightKg)}
+          onChange={(v) => onWeight(units.toKg(v))}
+          step={units.step(kgStep)}
+          min={units.toDisplay(kgMin)}
+          max={units.toDisplay(1000)}
+          label={units.label}
+          suffix={prevKg !== undefined ? t("set.last", { v: units.w(prevKg) }) : ex.loadType === "bodyweight" ? `+${units.label}` : units.label}
           testID={testID ? `${testID}-kg` : undefined}
         />
       ) : null}
@@ -360,7 +393,7 @@ function SetLine({
         max={ex.loadType === "duration" ? 3600 : 999}
         decimals={0}
         label={repsLabel}
-        suffix={prevReps !== undefined ? `last ${prevReps}` : repsLabel}
+        suffix={prevReps !== undefined ? t("set.last", { v: prevReps }) : repsLabel}
         testID={testID ? `${testID}-reps` : undefined}
       />
       <Animated.View style={popStyle}>
@@ -371,7 +404,7 @@ function SetLine({
           }}
           accessibilityRole="button"
           accessibilityState={{ checked: done }}
-          accessibilityLabel={done ? `Undo set ${label}` : `Complete set ${label}`}
+          accessibilityLabel={done ? t("set.undo", { label }) : t("set.complete", { label })}
           testID={testID ? `${testID}-check` : undefined}
           scaleTo={0.88}
           style={[styles.check, done ? { backgroundColor: c.primary, borderColor: c.primary } : { borderColor: c.input }]}
@@ -385,12 +418,13 @@ function SetLine({
 
 function RpeChips({ value, onPick }: { value: number | null; onPick: (v: number | null) => void }) {
   const { c } = useTheme();
+  const t = useT(workout);
   const opts = [6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
   return (
     <Appear duration={240}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: "center", paddingVertical: 6, paddingHorizontal: 4 }} accessibilityLabel="Effort (RPE)">
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: "center", paddingVertical: 6, paddingHorizontal: 4 }} accessibilityLabel={t("rpe.aria")}>
         <Txt variant="label" tone="muted" style={{ paddingRight: 4 }}>
-          RPE
+          {t("rpe.label")}
         </Txt>
         {opts.map((o) => (
           <Press

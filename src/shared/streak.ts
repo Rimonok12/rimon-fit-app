@@ -1,8 +1,9 @@
 /**
- * Consistency: training streak and the calendar heatmap. Friday is the
- * planned rest day, so it never breaks a streak (and does not add to it).
+ * Consistency: training streak and the calendar heatmap. Planned rest
+ * weekdays (Friday by default) never break a streak (and do not add to it).
  */
-import { addDays, dateRange, isFriday, type ISODate } from "./dates";
+import { addDays, dateRange, type ISODate } from "./dates";
+import { DEFAULT_REST_DAYS, isRestDay } from "./rotation";
 
 export interface Streak {
   current: number;
@@ -13,11 +14,12 @@ export interface Streak {
  * Counts training days in a row. Today only counts once trained; an
  * untrained today does not break the streak yet.
  */
-export function trainingStreak(trained: Set<ISODate>, today: ISODate): Streak {
+export function trainingStreak(trained: Set<ISODate>, today: ISODate, restDays: readonly number[] = DEFAULT_REST_DAYS): Streak {
+  const isRest = (d: ISODate) => isRestDay(d, restDays);
   let current = 0;
   let day = trained.has(today) ? today : addDays(today, -1);
   for (let i = 0; i < 4000; i++) {
-    if (isFriday(day) && !trained.has(day)) {
+    if (isRest(day) && !trained.has(day)) {
       day = addDays(day, -1);
       continue;
     }
@@ -33,10 +35,10 @@ export function trainingStreak(trained: Set<ISODate>, today: ISODate): Streak {
   for (const d of all) {
     if (prev === null) run = 1;
     else {
-      // days strictly between prev and d must all be Fridays
+      // days strictly between prev and d must all be rest days
       let gapOk = true;
       for (let x = addDays(prev, 1); x < d; x = addDays(x, 1)) {
-        if (!isFriday(x)) {
+        if (!isRest(x)) {
           gapOk = false;
           break;
         }
@@ -59,10 +61,10 @@ export interface HeatCell {
 }
 
 /** Heatmap cells for the date range; level from hard sets that day. */
-export function heatmap(setsByDate: Map<ISODate, number>, start: ISODate, end: ISODate): HeatCell[] {
+export function heatmap(setsByDate: Map<ISODate, number>, start: ISODate, end: ISODate, restDays: readonly number[] = DEFAULT_REST_DAYS): HeatCell[] {
   return dateRange(start, end).map((date) => {
     const sets = setsByDate.get(date) ?? 0;
     const level: HeatLevel = sets === 0 ? 0 : sets < 10 ? 1 : sets < 16 ? 2 : sets < 22 ? 3 : 4;
-    return { date, level, rest: isFriday(date), sets };
+    return { date, level, rest: isRestDay(date, restDays), sets };
   });
 }

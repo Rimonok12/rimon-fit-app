@@ -35,6 +35,8 @@ export interface OutboxStorage {
   counts(): Promise<{ pending: number; failed: number }>;
   failed(): Promise<{ op: Op; error: string }[]>;
   clearFailed(): Promise<void>;
+  /** Forgets every queued and refused op (another account signed in on this phone, or the account was deleted). */
+  clearAll(): Promise<void>;
 }
 
 export type SendResult =
@@ -141,6 +143,20 @@ export class Outbox {
   /** Stops sending after a 401 until resume() (after the next sign-in). */
   isPaused(): boolean {
     return this.paused;
+  }
+
+  /** Holds sending (no error shown) until resume(), e.g. until the signed-in account is known. */
+  hold(): void {
+    this.paused = true;
+  }
+
+  /** Drops every queued and refused op. Used when a different account signs in, or after account deletion. */
+  async discardAll(): Promise<void> {
+    if (this.retryHandle !== null) this.clock.clearTimeout(this.retryHandle);
+    this.retryHandle = null;
+    await this.storage.clearAll();
+    await this.refreshCounts();
+    this.changed();
   }
 
   resume(): void {
@@ -289,6 +305,10 @@ export class MemoryStorage implements OutboxStorage {
     return [...this.failedRows];
   }
   async clearFailed() {
+    this.failedRows = [];
+  }
+  async clearAll() {
+    this.rows = [];
     this.failedRows = [];
   }
 }

@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS failed (op_id TEXT PRIMARY KEY NOT NULL, op TEXT NOT 
 
 export function db(): SQLite.SQLiteDatabase {
   if (!handle) {
+    // the file name stays from the first build; users never see it
     handle = SQLite.openDatabaseSync("rimon-fit.db");
     handle.execSync(SCHEMA);
   }
@@ -111,5 +112,11 @@ export const sqliteStorage: OutboxStorage = {
   },
   async clearFailed() {
     await db().runAsync("DELETE FROM failed");
+  },
+  async clearAll() {
+    await db().withExclusiveTransactionAsync(async (tx) => {
+      await tx.runAsync("DELETE FROM outbox");
+      await tx.runAsync("DELETE FROM failed");
+    });
   },
 };

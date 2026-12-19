@@ -1,8 +1,11 @@
 /**
  * Sign-in answers from the web app (/api/v1/auth/otp/request and /verify),
  * turned into results and the words the sign-in screen shows. Pure, so it is
- * unit tested; the store does the network calls.
+ * unit tested; the store does the network calls. The words come from the
+ * web app's sign-in dictionary, in the reader's language.
  */
+import type { T } from "@/i18n/core";
+import type { auth } from "@/i18n/dict/auth";
 
 export type RequestCodeResult =
   | { ok: true; resendIn: number }
@@ -65,11 +68,13 @@ export function readVerifyAnswer(status: number, body: Answer): VerifyCodeResult
   }
 }
 
-/** "42 s", "12 min", "5 h". */
-export function formatWait(sec: number): string {
-  if (sec < 60) return `${sec} s`;
+export type AuthT = T<(typeof auth)["en"]>;
+
+/** "42 s", "12 min", "5 h" (in the reader's language). */
+export function formatWait(sec: number, t: AuthT): string {
+  if (sec < 60) return t("wait.s", { n: sec });
   const min = Math.ceil(sec / 60);
-  return min < 90 ? `${min} min` : `${Math.round(min / 60)} h`;
+  return min < 90 ? t("wait.min", { n: min }) : t("wait.h", { n: Math.round(min / 60) });
 }
 
 /** "0:59" for the resend countdown. */
@@ -84,36 +89,38 @@ export interface SignInNote {
   kind: "phone" | "lock" | "sms" | "offline" | "alert" | "done" | null;
 }
 
-export const BAD_NUMBER: SignInNote = { tone: "danger", text: "Enter your 11-digit mobile number, like 01XXXXXXXXX.", kind: null };
+export function badNumber(t: AuthT): SignInNote {
+  return { tone: "danger", text: t("invalidPhone"), kind: null };
+}
 
-/** What the screen says for a failed answer from either step. */
-export function noteFor(result: Exclude<RequestCodeResult | VerifyCodeResult, { ok: true }>): SignInNote {
+/** What the screen says for a failed answer from either step (same words as the web sign-in). */
+export function noteFor(result: Exclude<RequestCodeResult | VerifyCodeResult, { ok: true }>, t: AuthT): SignInNote {
   switch (result.reason) {
     case "invalid_phone":
-      return BAD_NUMBER;
+      return badNumber(t);
     case "no_access":
-      return { tone: "danger", text: "This number doesn't have access.", kind: "phone" };
+      return { tone: "danger", text: t("noAccess"), kind: "phone" };
     case "sms_not_configured":
-      return { tone: "warn", text: "SMS sign-in isn't set up yet. Try again once the SMS key is added on the server.", kind: "sms" };
+      return { tone: "warn", text: t("smsNotConfigured"), kind: "sms" };
     case "sms_failed":
-      return { tone: "danger", text: "The SMS could not be sent. Try again in a minute.", kind: "alert" };
+      return { tone: "danger", text: t("smsFailed"), kind: "alert" };
     case "cooldown":
-      return { tone: "info", text: "A code was sent less than a minute ago. Enter it, or ask for a new one when the timer ends.", kind: null };
+      return { tone: "info", text: t("cooldown"), kind: null };
     case "rate_limited":
-      return { tone: "danger", text: `Too many codes asked for. Try again in ${formatWait(result.retryAfter)}.`, kind: "lock" };
+      return { tone: "danger", text: t("rateLimited", { wait: formatWait(result.retryAfter, t) }), kind: "lock" };
     case "locked":
-      return { tone: "danger", text: `Too many tries. Try again in ${formatWait(result.retryAfter)}.`, kind: "lock" };
+      return { tone: "danger", text: t("locked", { wait: formatWait(result.retryAfter, t) }), kind: "lock" };
     case "wrong_code":
-      return { tone: "danger", text: `Wrong code. ${result.triesLeft} ${result.triesLeft === 1 ? "try" : "tries"} left.`, kind: null };
+      return { tone: "danger", text: t(result.triesLeft === 1 ? "wrongCodeOne" : "wrongCodeMany", { n: result.triesLeft }), kind: null };
     case "code_burned":
-      return { tone: "danger", text: "Too many wrong tries. This code no longer works. Ask for a new one.", kind: "lock" };
+      return { tone: "danger", text: t("codeBurned"), kind: "lock" };
     case "expired":
-      return { tone: "danger", text: "This code has expired. Ask for a new one.", kind: null };
+      return { tone: "danger", text: t("expired"), kind: null };
     case "invalid":
-      return { tone: "danger", text: "Enter the 6-digit code from the SMS.", kind: null };
+      return { tone: "danger", text: t("codeFormLabel"), kind: null };
     case "offline":
-      return { tone: "danger", text: "No connection. Check your internet and try again.", kind: "offline" };
+      return { tone: "danger", text: t("offline"), kind: "offline" };
     default:
-      return { tone: "danger", text: "Could not sign in. Try again.", kind: "alert" };
+      return { tone: "danger", text: t("couldNotSignIn"), kind: "alert" };
   }
 }

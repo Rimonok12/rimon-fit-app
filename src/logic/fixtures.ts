@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { EXERCISES } from "@/shared/library";
 import { resolveExercise } from "@/shared/plan";
 import type { DayType } from "@/shared/rotation";
+import { OWNER_SPLIT } from "@/shared/split";
 import { DEFAULT_TEMPLATES } from "@/shared/templates";
 import type { Op, WorkoutState } from "@/shared/workout-ops";
 import type { Settings, Snapshot } from "./snapshot";
@@ -23,6 +24,10 @@ export const SETTINGS: Settings = {
   plates: [25, 20, 15, 10, 5, 2.5, 1.25],
   warmupRamp: true,
   lastDeload: null,
+  goal: "fat_loss",
+  calorieMode: "fixed",
+  experience: "intermediate",
+  place: "gym",
 };
 
 export const LIBRARY = EXERCISES.map((e) => resolveExercise(e));
@@ -31,6 +36,11 @@ export function snapshot(patch: Partial<Snapshot> = {}): Snapshot {
   return {
     fetchStartedAt: 0,
     settings: SETTINGS,
+    split: OWNER_SPLIT,
+    restDays: [5],
+    units: "metric",
+    locked: [],
+    account: null,
     library: LIBRARY,
     templates: DEFAULT_TEMPLATES,
     sessions: [],

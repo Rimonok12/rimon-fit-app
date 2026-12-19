@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { customSplit, presetSplit } from "@/shared/split";
 import { derive } from "./derive";
 import { doneSession, snapshot } from "./fixtures";
 import { bestByExercise, caloriesView, lastPerformance, sessionList, todayView } from "./views";
@@ -53,11 +54,51 @@ describe("screen views", () => {
 
   it("caloriesView: targets from the 7-day average weight", () => {
     const v = caloriesView(snapshot().settings, [{ date: "2026-12-18", weightKg: 86 }, { date: "2026-12-19", weightKg: 85 }], new Date("2026-12-19T06:00:00Z"));
-    expect(v.basedOn).toBe("7-day average weight");
+    expect(v.basedOn).toBe("basedOn.avg");
     expect(v.targets.weightKg).toBe(85.5);
     expect(v.targets.proteinG).toBe(160);
     const none = caloriesView(snapshot().settings, [], new Date("2026-12-19T06:00:00Z"));
-    expect(none.basedOn).toBe("your starting weight");
+    expect(none.basedOn).toBe("basedOn.start");
     expect(none.targets.weightKg).toBe(86);
   });
+
+  it("todayView: follows the server-defined split and rest days (Push/Pull/Legs, Friday and Tuesday off)", () => {
+    const snap = snapshot({ split: presetSplit("ppl"), restDays: [2, 5] });
+    const sat = new Date("2026-12-19T06:00:00Z");
+    const v = todayView(derive(snap, []), sat);
+    expect(v.state).toMatchObject({ kind: "train", next: { dayType: "push", variant: "A", dayNumber: 1 } });
+    expect(v.schedule.map((d) => (d.rest ? "rest" : `${d.workout!.dayNumber}${d.workout!.variant}`))).toEqual(["1A", "2A", "3A", "rest", "1B", "2B", "rest"]);
+    // no hard-coded 3-day rotation anywhere: a finished push day moves to pull
+    const push = doneSession("2026-12-19", "bench-press", [[60, 10]], { dayType: "push" });
+    expect(todayView(derive(snapshot({ split: presetSplit("ppl"), restDays: [2, 5], sessions: [push] }), []), new Date("2026-12-20T06:00:00Z")).state).toMatchObject({
+      next: { dayType: "pull" },
+    });
+    // Tuesday is a rest day in this split
+    expect(todayView(derive(snapshot({ split: presetSplit("ppl"), restDays: [2, 5] }), []), new Date("2026-12-22T06:00:00Z")).state.kind).toBe("rest");
+    expect(todayView(derive(snapshot({ split: presetSplit("ppl"), restDays: [2, 5] }), []), new Date("2026-12-22T06:00:00Z")).greeting).toBe("greet.rest");
+  });
+
+  it("todayView: no rest days at all, and a custom split", () => {
+    const split = customSplit([
+      { name: "Chest and back", muscles: ["chest", "back"] },
+      { name: "Legs", muscles: ["quads", "hamstrings"] },
+    ]);
+    const v = todayView(derive(snapshot({ split, restDays: [] }), []), new Date("2026-12-25T06:00:00Z"));
+    expect(v.state).toMatchObject({ kind: "train", next: { dayType: "d1" } });
+    expect(v.schedule.every((d) => !d.rest)).toBe(true);
+    expect(v.schedule.slice(0, 4).map((d) => d.workout!.dayType)).toEqual(["d1", "d2", "d1", "d2"]);
+  });
+
+  it("todayView: sessions of a day type that left the split do not move the rotation", () => {
+    const old = doneSession("2026-12-19", "lat-pulldown", [[60, 10]], { dayType: "back_biceps" });
+    const v = todayView(derive(snapshot({ split: presetSplit("upper_lower"), restDays: [], sessions: [old] }), []), new Date("2026-12-20T06:00:00Z"));
+    expect(v.state).toMatchObject({ next: { dayType: "upper", variant: "A" } });
+  });
+
+  it("todayView: free accounts get no stall list and no lighter-week advice", () => {
+    const v = todayView(derive(snapshot(), []), new Date("2026-12-19T06:00:00Z"), { hints: false });
+    expect(v.ctx.stalled).toEqual([]);
+    expect(v.deload.kind).toBe("none");
+  });
 });
+

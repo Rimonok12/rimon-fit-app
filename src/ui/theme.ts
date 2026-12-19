@@ -90,6 +90,15 @@ export const FONT = {
   extrabold: "Manrope_800ExtraBold",
 } as const;
 
+/** Anek Bangla for Bangla letters, one weight per Manrope weight (embedded at build time). */
+export const BANGLA_FONT: Record<string, string> = {
+  [FONT.regular]: "AnekBangla_500Medium",
+  [FONT.medium]: "AnekBangla_500Medium",
+  [FONT.semibold]: "AnekBangla_600SemiBold",
+  [FONT.bold]: "AnekBangla_700Bold",
+  [FONT.extrabold]: "AnekBangla_800ExtraBold",
+};
+
 export const RADIUS = { sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, xxxl: 32, pill: 999 } as const;
 
 export const SPACE = { page: 20, gap: 12, card: 16 } as const;

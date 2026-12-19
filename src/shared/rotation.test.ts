@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextWorkout, projectSchedule, todayState, type SessionRecord } from "./rotation";
+import { dayNumber, isRestDay, nextWorkout, projectSchedule, todayState, type SessionRecord } from "./rotation";
 
 const START = "2026-12-19";
 let n = 0;
@@ -79,5 +79,42 @@ describe("rotation", () => {
     const h = [done("2026-12-19", "back_biceps", "A")];
     const week = projectSchedule(h, START, "2026-12-19", 3);
     expect(week.map((d) => `${d.workout!.dayNumber}${d.workout!.variant}`)).toEqual(["1A", "2A", "3A"]);
+  });
+});
+
+describe("rotation with other splits and rest rules", () => {
+  const ppl = { days: ["push", "pull", "legs"], restDays: [5] };
+  it("cycles through any list of day types", () => {
+    const h = [done("2026-12-19", "push", "A"), done("2026-12-20", "pull", "A")];
+    expect(nextWorkout(h, START, ppl)).toEqual({ dayType: "legs", variant: "A", dayNumber: 3 });
+    h.push(done("2026-12-21", "legs", "A"));
+    expect(nextWorkout(h, START, ppl)).toEqual({ dayType: "push", variant: "B", dayNumber: 1 });
+  });
+
+  it("a single-day split alternates A and B", () => {
+    const fb = { days: ["full_body"], restDays: [0, 2, 4, 5] };
+    const h = [done("2026-12-19", "full_body", "A")];
+    expect(nextWorkout(h, START, fb)).toEqual({ dayType: "full_body", variant: "B", dayNumber: 1 });
+  });
+
+  it("skips sessions of day types that left the split", () => {
+    const h = [done("2026-12-19", "back_biceps", "A"), done("2026-12-20", "push", "A")];
+    expect(nextWorkout(h, START, ppl).dayType).toBe("pull");
+    expect(nextWorkout([done("2026-12-19", "back_biceps", "A")], START, ppl).dayType).toBe("push");
+  });
+
+  it("honours several rest weekdays, or none", () => {
+    // 2026-12-20 is a Sunday, 2026-12-22 a Tuesday
+    const rot = { days: ["upper", "lower"], restDays: [2, 4, 5] };
+    expect(todayState([], START, "2026-12-22", rot).kind).toBe("rest");
+    expect(todayState([], START, "2026-12-25", { ...rot, restDays: [] }).kind).toBe("train");
+    const week = projectSchedule([], START, "2026-12-19", 7, rot);
+    expect(week.map((d) => (d.rest ? "rest" : d.workout!.dayType))).toEqual(["upper", "lower", "upper", "rest", "lower", "rest", "rest"]);
+  });
+
+  it("the default rotation is the owner's three days with Friday rest", () => {
+    expect(isRestDay("2026-12-25")).toBe(true);
+    expect(dayNumber("chest_triceps")).toBe(2);
+    expect(dayNumber("legs", ["push", "pull", "legs"])).toBe(3);
   });
 });

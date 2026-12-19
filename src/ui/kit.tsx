@@ -4,7 +4,8 @@
  */
 import type { LucideIcon } from "lucide-react-native";
 import { useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, View, type PressableProps, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from "react-native";
+import { Text } from "@/ui/text";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSpring, withTiming } from "react-native-reanimated";
 import { haptics } from "@/device/haptics";
 import { FONT, RADIUS } from "./theme";
@@ -119,7 +120,7 @@ export function Button({
       ]}
     >
       {busy ? <ActivityIndicator color={fg} size="small" /> : Icon ? <Icon size={size === "sm" ? 16 : 19} color={fg} strokeWidth={2.4} /> : null}
-      <Text style={[size === "lg" ? styles.buttonTextLg : styles.buttonText, { color: fg }]} numberOfLines={1}>
+      <Text style={[size === "lg" ? styles.buttonTextLg : styles.buttonText, { color: fg, flexShrink: 1 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
         {label}
       </Text>
       {IconRight ? <IconRight size={19} color={fg} strokeWidth={2.4} /> : null}

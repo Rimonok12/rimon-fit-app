@@ -4,6 +4,8 @@ import { useMemo } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useData } from "@/data/store";
+import { workout } from "@/i18n/dict/workout";
+import { useT } from "@/i18n/use";
 import { workoutContext } from "@/logic/views";
 import { WorkoutLogger } from "@/features/workout/logger";
 import { LoadingScreen } from "@/features/loading";
@@ -15,6 +17,7 @@ export default function SessionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const data = useData();
   const { c } = useTheme();
+  const t = useT(workout);
   const insets = useSafeAreaInsets();
   const state = data?.sessionById.get(id) ?? null;
   const ctx = useMemo(() => (data ? workoutContext(data, id) : null), [data, id]);
@@ -22,8 +25,8 @@ export default function SessionScreen() {
   if (!state?.session) {
     return (
       <Centered>
-        <Txt tone="muted">This workout was deleted.</Txt>
-        <Button label="Back to history" variant="secondary" style={{ marginTop: 16 }} onPress={() => router.back()} />
+        <Txt tone="muted">{t("deleted")}</Txt>
+        <Button label={t("backToHistory")} variant="secondary" style={{ marginTop: 16 }} onPress={() => router.back()} />
       </Centered>
     );
   }

@@ -5,9 +5,13 @@
 import { useMemo, useState } from "react";
 import { View, type GestureResponderEvent } from "react-native";
 import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
-import { formatDay, weekday, type ISODate } from "@/shared/dates";
+import { BRAND, LOGO_PARTS, LOGO_TRANSFORM, SQUIRCLE_PATH } from "@/config/brand";
+import { charts } from "@/i18n/dict/progress";
+import { fmtDay, groupLabel, muscleLabel } from "@/i18n/format";
+import { useLang, useT } from "@/i18n/use";
+import { weekday, type ISODate } from "@/shared/dates";
 import type { Muscle } from "@/shared/library-types";
-import { GROUP_LABELS, WEEKLY_SETS_GUIDE, type VolumeGroup } from "@/shared/muscles";
+import { VOLUME_GROUPS, WEEKLY_SETS_GUIDE, type VolumeGroup } from "@/shared/muscles";
 import type { HeatCell } from "@/shared/streak";
 import { Txt } from "./kit";
 import { FONT } from "./theme";
@@ -17,21 +21,23 @@ import { useTheme } from "./theme-context";
 /* App mark                                                          */
 /* ---------------------------------------------------------------- */
 
-const SQUIRCLE =
-  "M100.00 50.00 L99.97 65.36 L99.89 70.26 L99.75 73.81 L99.56 76.68 L99.31 79.12 L99.01 81.26 L98.64 83.17 L98.22 84.89 L97.74 86.46 L97.20 87.89 L96.60 89.21 L95.94 90.43 L95.20 91.54 L94.40 92.58 L93.53 93.53 L92.58 94.40 L91.54 95.20 L90.43 95.94 L89.21 96.60 L87.89 97.20 L86.46 97.74 L84.89 98.22 L83.17 98.64 L81.26 99.01 L79.12 99.31 L76.68 99.56 L73.81 99.75 L70.26 99.89 L65.36 99.97 L50.00 100.00 L34.64 99.97 L29.74 99.89 L26.19 99.75 L23.32 99.56 L20.88 99.31 L18.74 99.01 L16.83 98.64 L15.11 98.22 L13.54 97.74 L12.11 97.20 L10.79 96.60 L9.57 95.94 L8.46 95.20 L7.42 94.40 L6.47 93.53 L5.60 92.58 L4.80 91.54 L4.06 90.43 L3.40 89.21 L2.80 87.89 L2.26 86.46 L1.78 84.89 L1.36 83.17 L0.99 81.26 L0.69 79.12 L0.44 76.68 L0.25 73.81 L0.11 70.26 L0.03 65.36 L0.00 50.00 L0.03 34.64 L0.11 29.74 L0.25 26.19 L0.44 23.32 L0.69 20.88 L0.99 18.74 L1.36 16.83 L1.78 15.11 L2.26 13.54 L2.80 12.11 L3.40 10.79 L4.06 9.57 L4.80 8.46 L5.60 7.42 L6.47 6.47 L7.42 5.60 L8.46 4.80 L9.57 4.06 L10.79 3.40 L12.11 2.80 L13.54 2.26 L15.11 1.78 L16.83 1.36 L18.74 0.99 L20.88 0.69 L23.32 0.44 L26.19 0.25 L29.74 0.11 L34.64 0.03 L50.00 0.00 L65.36 0.03 L70.26 0.11 L73.81 0.25 L76.68 0.44 L79.12 0.69 L81.26 0.99 L83.17 1.36 L84.89 1.78 L86.46 2.26 L87.89 2.80 L89.21 3.40 L90.43 4.06 L91.54 4.80 L92.58 5.60 L93.53 6.47 L94.40 7.42 L95.20 8.46 L95.94 9.57 L96.60 10.79 L97.20 12.11 L97.74 13.54 L98.22 15.11 L98.64 16.83 L99.01 18.74 L99.31 20.88 L99.56 23.32 L99.75 26.19 L99.89 29.74 L99.97 34.64Z";
-
+/** The RepUp mark on the lime squircle tile (the same drawing as the app icon and the web favicon). */
 export function AppMark({ size = 72 }: { size?: number }) {
-  const { c } = useTheme();
   return (
-    <Svg width={size} height={size} viewBox="0 0 100 100" accessibilityLabel="Rimon Fit">
-      <Path d={SQUIRCLE} fill={c.primary} />
-      <G transform="translate(14 14) scale(.72)">
-        <G transform="rotate(-38 50 50)" fill={c.primaryForeground}>
-          <Rect x={29} y={43.5} width={42} height={13} rx={4.5} />
-          <Rect x={17} y={21} width={14.5} height={58} rx={6} />
-          <Rect x={68.5} y={21} width={14.5} height={58} rx={6} />
-          <Rect x={4} y={32.5} width={10} height={35} rx={4.5} />
-          <Rect x={86} y={32.5} width={10} height={35} rx={4.5} />
+    <Svg width={size} height={size} viewBox="0 0 100 100" accessibilityLabel={BRAND.name}>
+      <Defs>
+        <LinearGradient id="tile-light" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#ffffff" stopOpacity={0.22} />
+          <Stop offset="0.55" stopColor="#ffffff" stopOpacity={0} />
+        </LinearGradient>
+      </Defs>
+      <Path d={SQUIRCLE_PATH} fill={BRAND.colors.lime} />
+      <Path d={SQUIRCLE_PATH} fill="url(#tile-light)" />
+      <G transform="translate(7 7) scale(0.86)">
+        <G transform={LOGO_TRANSFORM}>
+          {[...LOGO_PARTS.primary.map((p) => ({ p, fill: BRAND.colors.ink })), ...LOGO_PARTS.secondary.map((p) => ({ p, fill: BRAND.colors.olive }))].map(({ p, fill }, i) =>
+            p.kind === "rect" ? <Rect key={i} x={p.x} y={p.y} width={p.width} height={p.height} rx={p.rx} fill={fill} /> : <Path key={i} d={p.d} fill={fill} />,
+          )}
         </G>
       </G>
     </Svg>
@@ -119,6 +125,7 @@ function Shape({ r, fill, opacity }: { r: Region; fill: string; opacity: number 
 /** Front and back body outline; primary muscle in the accent colour, secondary lighter. */
 export function MuscleMap({ primary, secondary = [], width = 96, label }: { primary: Muscle; secondary?: Muscle[]; width?: number; label?: string }) {
   const { c } = useTheme();
+  const { lang } = useLang();
   const sec = new Set(secondary);
   const regions = (list: Region[]) =>
     list.map((r, i) => {
@@ -127,7 +134,7 @@ export function MuscleMap({ primary, secondary = [], width = 96, label }: { prim
       return <Shape key={i} r={r} fill={on || half ? c.chart1 : c.muted} opacity={on ? 1 : half ? 0.5 : 1} />;
     });
   return (
-    <Svg width={width} height={(width * 100) / 120} viewBox="0 0 120 100" accessibilityLabel={label ?? `Works ${primary.replace("_", " ")}`}>
+    <Svg width={width} height={(width * 100) / 120} viewBox="0 0 120 100" accessibilityLabel={label ?? muscleLabel(primary, lang)}>
       <Body cx={28} fill={c.input} />
       <Body cx={92} fill={c.input} />
       {regions(FRONT)}
@@ -181,6 +188,8 @@ export function LineChart({
   zeroBased?: boolean;
 }) {
   const { c } = useTheme();
+  const t = useT(charts);
+  const { lang } = useLang();
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
 
@@ -227,7 +236,7 @@ export function LineChart({
     return (
       <View style={{ height: 150, borderRadius: 18, backgroundColor: c.soft, alignItems: "center", justifyContent: "center" }}>
         <Txt variant="small" tone="muted">
-          No data yet
+          {t("noData")}
         </Txt>
       </View>
     );
@@ -235,7 +244,7 @@ export function LineChart({
   const active = hover !== null ? points[hover] : (points.at(-1) ?? null);
   const fmt = (v: number) => v.toFixed(decimals);
   return (
-    <View accessible accessibilityLabel={`${label}: ${points.length} points, latest ${fmt(points.at(-1)!.value)} ${unit}`}>
+    <View accessible accessibilityLabel={t("summary", { label, n: points.length, from: fmtDay(points[0]!.date, lang, true), to: fmtDay(points.at(-1)!.date, lang, true) })}>
       <View style={{ marginBottom: 8, minHeight: 46 }}>
         {active ? (
           <>
@@ -243,7 +252,7 @@ export function LineChart({
               {fmt(active.value)} {unit}
             </Txt>
             <Txt variant="caption" tone="muted" numberOfLines={1}>
-              {valueLabel} · {formatDay(active.date, true)}
+              {valueLabel} · {fmtDay(active.date, lang, true)}
               {active.raw !== undefined && rawLabel ? ` · ${rawLabel} ${fmt(active.raw)} ${unit}` : ""}
             </Txt>
           </>
@@ -287,10 +296,10 @@ export function LineChart({
               </G>
             ) : null}
             <SvgText x={geo.left} y={height - 6} fontSize={10.5} fontFamily={FONT.semibold} fill={c.mutedForeground}>
-              {formatDay(points[0]!.date)}
+              {fmtDay(points[0]!.date, "en")}
             </SvgText>
             <SvgText x={width - geo.right} y={height - 6} fontSize={10.5} fontFamily={FONT.semibold} fill={c.mutedForeground} textAnchor="end">
-              {formatDay(points.at(-1)!.date)}
+              {fmtDay(points.at(-1)!.date, "en")}
             </SvgText>
           </Svg>
         ) : null}
@@ -305,7 +314,9 @@ export function LineChart({
 
 export function VolumeBars({ sets, previous }: { sets: Record<VolumeGroup, number>; previous?: Record<VolumeGroup, number> }) {
   const { c } = useTheme();
-  const groups = (Object.keys(GROUP_LABELS) as VolumeGroup[]).filter((g) => g !== "forearms" || sets[g] > 0);
+  const t = useT(charts);
+  const { lang } = useLang();
+  const groups = VOLUME_GROUPS.filter((g) => g !== "forearms" || sets[g] > 0);
   const max = Math.max(24, ...groups.map((g) => sets[g]));
   const pct = (v: number) => `${(v / max) * 100}%` as const;
   return (
@@ -314,24 +325,24 @@ export function VolumeBars({ sets, previous }: { sets: Record<VolumeGroup, numbe
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <View style={{ width: 16, height: 10, borderRadius: 3, backgroundColor: c.chart1 }} />
           <Txt variant="caption" tone="muted">
-            Hard sets
+            {t("vol.hard")}
           </Txt>
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <View style={{ width: 16, height: 10, borderRadius: 3, backgroundColor: c.muted }} />
           <Txt variant="caption" tone="muted">
-            {WEEKLY_SETS_GUIDE.min}-{WEEKLY_SETS_GUIDE.max} guide
+            {t("vol.guide", { min: WEEKLY_SETS_GUIDE.min, max: WEEKLY_SETS_GUIDE.max })}
           </Txt>
         </View>
       </View>
       <View style={{ gap: 7 }}>
         {groups.map((g) => {
           const v = sets[g];
-          const status = v === 0 ? "none" : v < WEEKLY_SETS_GUIDE.min ? "below the guide" : v > WEEKLY_SETS_GUIDE.max ? "above the guide" : "inside the guide";
+          const status = v === 0 ? t("vol.none") : v < WEEKLY_SETS_GUIDE.min ? t("vol.low") : v > WEEKLY_SETS_GUIDE.max ? t("vol.high") : t("vol.ok");
           return (
-            <View key={g} accessible accessibilityLabel={`${GROUP_LABELS[g]}: ${v} sets, ${status}`} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <View key={g} accessible accessibilityLabel={`${groupLabel(g, lang)}: ${v} ${status}`} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
               <Txt variant="smallStrong" numberOfLines={1} style={{ width: 84 }}>
-                {GROUP_LABELS[g]}
+                {groupLabel(g, lang)}
               </Txt>
               <View style={{ flex: 1, height: 24, justifyContent: "center" }}>
                 <View style={{ position: "absolute", top: 0, bottom: 0, left: pct(WEEKLY_SETS_GUIDE.min), width: pct(WEEKLY_SETS_GUIDE.max - WEEKLY_SETS_GUIDE.min), backgroundColor: c.muted, borderRadius: 5 }} />
@@ -347,7 +358,7 @@ export function VolumeBars({ sets, previous }: { sets: Record<VolumeGroup, numbe
       </View>
       {previous ? (
         <Txt variant="caption" tone="muted" style={{ marginTop: 10 }}>
-          The thin mark is the week before. Training weeks run Saturday to Friday.
+          {t("vol.note")}
         </Txt>
       ) : null}
     </View>
@@ -366,6 +377,7 @@ function mix(a: string, b: string, t: number) {
 
 export function Heatmap({ cells, today }: { cells: HeatCell[]; today: ISODate }) {
   const { c } = useTheme();
+  const t = useT(charts);
   const [width, setWidth] = useState(0);
   const levels = [c.muted, mix(c.muted, c.chart1, 0.35), mix(c.muted, c.chart1, 0.6), mix(c.muted, c.chart1, 0.8), c.chart1];
   const weeks: HeatCell[][] = [];
@@ -378,7 +390,7 @@ export function Heatmap({ cells, today }: { cells: HeatCell[]; today: ISODate })
   const size = width > 0 ? Math.min(16, Math.floor((width - gap * (weeks.length - 1)) / weeks.length)) : 0;
   return (
     <View>
-      <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} accessible accessibilityLabel={`Training calendar, ${cells.filter((x) => x.level > 0).length} training days`}>
+      <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} accessible accessibilityLabel={t("heat.label", { n: cells.filter((x) => x.level > 0).length })}>
         {size > 0 ? (
           <Svg width={width} height={size * 7 + gap * 6}>
             {weeks.map((w, i) =>
@@ -406,13 +418,13 @@ export function Heatmap({ cells, today }: { cells: HeatCell[]; today: ISODate })
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 10, flexWrap: "wrap" }}>
         <Txt variant="caption" tone="muted">
-          Less
+          {t("heat.less")}
         </Txt>
         {levels.map((l, i) => (
           <View key={i} style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: l }} />
         ))}
         <Txt variant="caption" tone="muted">
-          More · outlined = Friday rest
+          {t("heat.more")}
         </Txt>
       </View>
     </View>

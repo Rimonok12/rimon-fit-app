@@ -7,7 +7,7 @@
  */
 import { z } from "zod";
 import { isISODate } from "./dates";
-import { DAY_TYPES } from "./rotation";
+import { DAY_KEY_RE } from "./rotation";
 import { SET_KINDS } from "./strength";
 
 const date = z.string().refine(isISODate, "Invalid date");
@@ -49,7 +49,8 @@ export type SetRow = z.infer<typeof setSchema>;
 export const sessionSchema = z.object({
   id: uuid,
   date,
-  dayType: z.enum(DAY_TYPES),
+  /** a day type key of the split the session was started from */
+  dayType: z.string().regex(DAY_KEY_RE),
   variant: z.enum(["A", "B"]),
   status: z.enum(["active", "done"]),
   startedAt: stamp,

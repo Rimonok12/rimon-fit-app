@@ -5,17 +5,23 @@
  */
 import { ArrowLeft, ArrowRight, CircleCheck, LockKeyhole, MessageSquareOff, PhoneOff, ServerCrash, WifiOff, type LucideIcon } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Keyboard, ScrollView, Text, TextInput, View, type ScrollViewInstance, type TextInputInstance } from "react-native";
+import { Keyboard, ScrollView, TextInput, View, type ScrollViewInstance, type TextInputInstance } from "react-native";
+import { Text } from "@/ui/text";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { kvGetSync, kvSetSync } from "@/data/db";
 import { requestCode, useApp, verifyCode } from "@/data/store";
 import { haptics } from "@/device/haptics";
-import { BAD_NUMBER, clock, formatWait, noteFor, type SignInNote } from "@/logic/sign-in";
+import { BRAND } from "@/config/brand";
+import { auth } from "@/i18n/dict/auth";
+import { common } from "@/i18n/dict/common";
+import { native } from "@/i18n/native";
+import { useLang, useT } from "@/i18n/use";
+import { badNumber, clock, formatWait, noteFor, type SignInNote } from "@/logic/sign-in";
 import { cleanPhoneInput, formatPhone, normalizePhone } from "@/shared/phone";
 import { AppMark } from "@/ui/graphics";
 import { Appear, Button, Press, Txt } from "@/ui/kit";
-import { ThemeToggle } from "@/ui/screen";
+import { LangToggle, ThemeToggle } from "@/ui/screen";
 import { FONT, RADIUS } from "@/ui/theme";
 import { useTheme } from "@/ui/theme-context";
 
@@ -58,6 +64,10 @@ function Slide({ from, children }: { from: "right" | "left" | null; children: Re
 
 export default function SignIn() {
   const { c, dark } = useTheme();
+  const t = useT(auth);
+  const tn = useT(native);
+  const tc = useT(common);
+  const { lang } = useLang();
   const insets = useSafeAreaInsets();
   const expired = useApp((s) => s.authExpired);
   const pending = useApp((s) => s.sync.pending);
@@ -147,7 +157,7 @@ export default function SignIn() {
       setPhone(target);
       setCode("");
       startTimer(r.resendIn);
-      if (resend) setNote({ tone: "ok", text: "A new code is on its way.", kind: "done" });
+      if (resend) setNote({ tone: "ok", text: t("newCodeSent"), kind: "done" });
       else go("code");
       return;
     }
@@ -155,12 +165,12 @@ export default function SignIn() {
       // a code went to this number less than a minute ago and still works
       setPhone(target);
       startTimer(r.retryAfter);
-      setNote(noteFor(r));
+      setNote(noteFor(r, t));
       if (!resend) go("code");
       return;
     }
     if (resend && (r.reason === "rate_limited" || r.reason === "locked")) startTimer(r.retryAfter);
-    fail(noteFor(r));
+    fail(noteFor(r, t));
   };
 
   const check = async (value: string) => {
@@ -174,13 +184,13 @@ export default function SignIn() {
     }
     setBusy(null);
     setCode("");
-    fail(noteFor(r));
+    fail(noteFor(r, t));
     setTimeout(() => codeRef.current?.focus(), 80);
   };
 
   const submitPhone = () => {
     const p = normalizePhone(typed);
-    if (!p) return fail(BAD_NUMBER);
+    if (!p) return fail(badNumber(t));
     void send(p, false);
   };
 
@@ -194,7 +204,7 @@ export default function SignIn() {
   const shown: SignInNote | null =
     note ??
     (step === "phone" && expired
-      ? { tone: "info", text: `You were signed out. Sign in again${pending > 0 ? `; ${pending} saved ${pending === 1 ? "change" : "changes"} will sync after that` : ""}.`, kind: null }
+      ? { tone: "info", text: pending > 0 ? tn("signIn.signedOutPending", { n: pending }) : tn("signIn.signedOut"), kind: null }
       : null);
   const toneColor = shown?.tone === "danger" ? c.danger : shown?.tone === "warn" ? c.warn : shown?.tone === "ok" ? c.ink : c.mutedForeground;
   const NoteIcon = shown?.kind ? ICONS[shown.kind] : null;
@@ -225,7 +235,8 @@ export default function SignIn() {
         }}
         contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 12, paddingBottom: keyboard > 0 ? keyboard + 20 : insets.bottom + 20, paddingHorizontal: 24 }}
       >
-        <View style={{ alignItems: "flex-end" }}>
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+          <LangToggle />
           <ThemeToggle />
         </View>
         <View style={{ alignItems: "center", marginTop: 22 }}>
@@ -234,13 +245,18 @@ export default function SignIn() {
             <AppMark size={step === "code" ? 54 : 68} />
           </Appear>
           <Appear delay={70} duration={420} style={{ alignItems: "center" }}>
-            <Txt variant={step === "code" ? "title" : "display"} style={{ marginTop: step === "code" ? 12 : 18 }} accessibilityRole="header">
-              Rimon Fit
+            <Txt variant={step === "code" ? "title" : "display"} style={{ marginTop: step === "code" ? 12 : 18 }} accessibilityRole="header" testID="brand-name">
+              {BRAND.name}
             </Txt>
             {step === "phone" ? (
-              <Txt tone="muted" style={{ marginTop: 4, textAlign: "center" }}>
-                Sign in with your mobile number.
-              </Txt>
+              <>
+                <Txt variant="smallStrong" tone="ink" style={{ marginTop: 2, textAlign: "center" }}>
+                  {BRAND.tagline[lang]}
+                </Txt>
+                <Txt tone="muted" style={{ marginTop: 6, textAlign: "center" }}>
+                  {t("subtitle")}
+                </Txt>
+              </>
             ) : null}
           </Appear>
         </View>
@@ -249,7 +265,7 @@ export default function SignIn() {
           <Slide key="phone" from={from === "left" ? "left" : null}>
             <Appear delay={from ? 0 : 140} duration={from ? 1 : 420} style={{ marginTop: 32 }}>
               <Txt variant="smallStrong" style={{ marginBottom: 8 }} nativeID="phone-label">
-                Mobile number
+                {t("mobileNumber")}
               </Txt>
               <Animated.View style={shakeStyle}>
                 <Press
@@ -278,8 +294,8 @@ export default function SignIn() {
                   <TextInput
                     ref={phoneRef}
                     testID="phone-input"
-                    accessibilityLabel="Mobile number"
-                    accessibilityHint="Country code +88 is already added"
+                    accessibilityLabel={t("mobileNumber")}
+                    accessibilityHint={tn("signIn.countryHint")}
                     value={typed}
                     onChangeText={(v) => {
                       setTyped(cleanPhoneInput(v));
@@ -305,7 +321,7 @@ export default function SignIn() {
               </Animated.View>
               {noteView}
               <Button
-                label={busy === "send" ? "Sending code" : "Continue"}
+                label={busy === "send" ? t("sendingCode") : tc("act.continue")}
                 iconRight={busy === "send" ? undefined : ArrowRight}
                 busy={busy === "send"}
                 disabled={busy !== null}
@@ -314,7 +330,7 @@ export default function SignIn() {
                 testID="phone-continue"
               />
               <Txt variant="caption" tone="muted" style={{ textAlign: "center", marginTop: 16, fontFamily: FONT.medium }}>
-                We&apos;ll text you a 6-digit code to sign in.
+                {t("phoneHint")}
               </Txt>
             </Appear>
           </Slide>
@@ -322,15 +338,15 @@ export default function SignIn() {
           <Slide key="code" from="right">
             <View style={{ marginTop: 20, alignItems: "center" }}>
               <Txt variant="h2" accessibilityRole="header" testID="code-step">
-                Enter the code
+                {t("enterCode")}
               </Txt>
               <Txt tone="muted" style={{ marginTop: 4, textAlign: "center" }}>
-                Sent to <Text style={{ fontFamily: FONT.bold, color: c.foreground, fontVariant: ["tabular-nums"] }}>{phone ? formatPhone(phone) : ""}</Text>
+                {t("sentTo", { phone: phone ? formatPhone(phone) : "" })}
               </Txt>
               <Press
                 haptic="tick"
                 accessibilityRole="button"
-                accessibilityLabel="Change number"
+                accessibilityLabel={t("changeNumber")}
                 testID="change-number"
                 onPress={() => {
                   setNote(null);
@@ -340,7 +356,7 @@ export default function SignIn() {
                 style={{ marginTop: 12, height: 44, paddingHorizontal: 16, borderRadius: RADIUS.pill, backgroundColor: c.muted, flexDirection: "row", alignItems: "center", gap: 6 }}
               >
                 <ArrowLeft size={16} color={c.foreground} strokeWidth={2.4} />
-                <Text style={{ fontFamily: FONT.semibold, fontSize: 14.5, color: c.foreground }}>Change number</Text>
+                <Text style={{ fontFamily: FONT.semibold, fontSize: 14.5, color: c.foreground }}>{t("changeNumber")}</Text>
               </Press>
             </View>
 
@@ -382,7 +398,7 @@ export default function SignIn() {
               <TextInput
                 ref={codeRef}
                 testID="otp-input"
-                accessibilityLabel="6-digit code"
+                accessibilityLabel={t("codeLabel")}
                 value={code}
                 onChangeText={onCode}
                 onFocus={() => setFocused("code")}
@@ -407,7 +423,7 @@ export default function SignIn() {
             {noteView}
 
             <Button
-              label={busy === "verify" ? "Checking" : "Sign in"}
+              label={busy === "verify" ? t("checking") : tc("act.signIn")}
               busy={busy === "verify"}
               disabled={busy !== null || code.length !== DIGITS}
               variant={code.length === DIGITS || busy === "verify" ? "primary" : "secondary"}
@@ -418,7 +434,7 @@ export default function SignIn() {
 
             <View style={{ marginTop: 10, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 2 }}>
               <Txt variant="small" tone="muted">
-                Didn&apos;t get it?
+                {t("didntGet")}
               </Txt>
               <Press
                 accessibilityRole="button"
@@ -433,7 +449,7 @@ export default function SignIn() {
                 style={{ height: 44, paddingHorizontal: 10, justifyContent: "center" }}
               >
                 <Text style={{ fontFamily: waitSec > 0 ? FONT.semibold : FONT.bold, fontSize: 14.5, color: waitSec > 0 ? c.mutedForeground : c.ink, fontVariant: ["tabular-nums"] }}>
-                  {waitSec > 0 ? `Resend in ${waitSec <= 90 ? clock(waitSec) : formatWait(waitSec)}` : busy === "send" ? "Sending" : "Resend code"}
+                  {waitSec > 0 ? t("resendIn", { time: waitSec <= 90 ? clock(waitSec) : formatWait(waitSec, t) }) : busy === "send" ? t("sending") : t("resend")}
                 </Text>
               </Press>
             </View>

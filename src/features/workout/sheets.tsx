@@ -1,7 +1,12 @@
-import { ArrowDown, ArrowUp, Calculator, Link2, Link2Off, NotebookPen, Repeat2, Trash2, TriangleAlert, type LucideIcon } from "lucide-react-native";
+import { ArrowDown, ArrowUp, Calculator, Link2, Link2Off, Lock, NotebookPen, Repeat2, Trash2, TriangleAlert, type LucideIcon } from "lucide-react-native";
 import { useState } from "react";
-import { Text, View } from "react-native";
-import { MUSCLE_LABELS } from "@/shared/muscles";
+import { View } from "react-native";
+import { Text } from "@/ui/text";
+import { useCan } from "@/data/store";
+import { common } from "@/i18n/dict/common";
+import { workout } from "@/i18n/dict/workout";
+import { muscleLabel } from "@/i18n/format";
+import { useLang, useT } from "@/i18n/use";
 import { swapOptions, type Exercise } from "@/shared/plan";
 import { formatKg } from "@/shared/progression";
 import { barWeight, platesFor } from "@/shared/warmup";
@@ -27,6 +32,8 @@ export function SwapSheet({
   onPick: (ex: Exercise) => void;
 }) {
   const { c } = useTheme();
+  const t = useT(workout);
+  const { lang } = useLang();
   const [browse, setBrowse] = useState(false);
   const options = target ? swapOptions(target, library, inSession) : [];
   const close = () => {
@@ -37,8 +44,8 @@ export function SwapSheet({
     <Sheet
       open={open}
       onClose={close}
-      title={target ? `Swap ${target.name}` : "Swap"}
-      description={target ? `Same muscle group (${MUSCLE_LABELS[target.muscle]}), best matches first.` : undefined}
+      title={target ? t("swap", { name: target.name }) : t("swap.bare")}
+      description={target ? t("swap.body", { muscle: muscleLabel(target.muscle, lang) }) : undefined}
     >
       {browse ? (
         <PickerBody
@@ -58,10 +65,10 @@ export function SwapSheet({
           ))}
           {options.length === 0 ? (
             <Txt variant="small" tone="muted" style={{ textAlign: "center", paddingVertical: 24 }}>
-              No close match. Browse the full library.
+              {t("swap.none")}
             </Txt>
           ) : null}
-          <Button label="Browse all exercises" variant="secondary" onPress={() => setBrowse(true)} style={{ marginTop: 12 }} />
+          <Button label={t("swap.browse")} variant="secondary" onPress={() => setBrowse(true)} style={{ marginTop: 12 }} />
         </View>
       )}
     </Sheet>
@@ -90,20 +97,23 @@ export function ExerciseMenuSheet({
   onAction: (a: MenuAction) => void;
 }) {
   const { c } = useTheme();
+  const t = useT(workout);
+  const supersets = useCan("supersets");
   if (!ex) return <Sheet open={false} onClose={onClose} title="">{null}</Sheet>;
   const barLoaded = ["barbell", "smith", "trap_bar", "ez_bar"].includes(ex.equipment);
-  const items: { a: MenuAction; label: string; icon: LucideIcon; show: boolean; danger?: boolean; hint?: string }[] = [
-    { a: "swap", label: "Swap exercise", icon: Repeat2, show: true, hint: "Machine busy? Pick another for the same muscle." },
-    { a: "plates", label: "Plate calculator", icon: Calculator, show: barLoaded },
-    { a: "notes", label: "Notes and machine settings", icon: NotebookPen, show: true, hint: ex.machineSetting ?? ex.note ?? "Seat height, grip, anything to remember." },
-    { a: "superset", label: "Superset with next exercise", icon: Link2, show: !grouped && canSuperset },
-    { a: "unsuperset", label: "Remove from superset", icon: Link2Off, show: grouped },
-    { a: "up", label: "Move up", icon: ArrowUp, show: canUp },
-    { a: "down", label: "Move down", icon: ArrowDown, show: canDown },
+  const items: { a: MenuAction; label: string; icon: LucideIcon; show: boolean; danger?: boolean; hint?: string; locked?: boolean }[] = [
+    { a: "swap", label: t("menu.swap"), icon: Repeat2, show: true, hint: t("menu.swapHint") },
+    { a: "plates", label: t("menu.plates"), icon: Calculator, show: barLoaded },
+    { a: "notes", label: t("menu.notes"), icon: NotebookPen, show: true, hint: ex.machineSetting ?? ex.note ?? t("menu.notesHint") },
+    // supersets are Pro: free accounts see the item with a lock, which opens the upgrade sheet
+    { a: "superset", label: t("menu.superset"), icon: Link2, show: !grouped && canSuperset, locked: !supersets },
+    { a: "unsuperset", label: t("menu.unsuperset"), icon: Link2Off, show: grouped },
+    { a: "up", label: t("menu.up"), icon: ArrowUp, show: canUp },
+    { a: "down", label: t("menu.down"), icon: ArrowDown, show: canDown },
     ex.injured
-      ? { a: "clear-pain", label: "Clear pain flag", icon: TriangleAlert, show: true, hint: "It comes back into your plans." }
-      : { a: "pain", label: "Flag pain", icon: TriangleAlert, show: true, hint: "Swapped out of future plans until you clear it." },
-    { a: "remove", label: "Remove from this workout", icon: Trash2, show: true, danger: true },
+      ? { a: "clear-pain", label: t("menu.clearPain"), icon: TriangleAlert, show: true, hint: t("menu.clearPainHint") }
+      : { a: "pain", label: t("menu.pain"), icon: TriangleAlert, show: true, hint: t("menu.painHint") },
+    { a: "remove", label: t("menu.remove"), icon: Trash2, show: true, danger: true },
   ];
   return (
     <Sheet open={open} onClose={onClose} title={ex.name}>
@@ -117,7 +127,8 @@ export function ExerciseMenuSheet({
               haptic="tick"
               scaleTo={0.98}
               accessibilityRole="button"
-              accessibilityLabel={i.label}
+              accessibilityLabel={i.locked ? `${i.label} (Pro)` : i.label}
+              testID={`menu-action-${i.a}`}
               style={{ flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 9, minHeight: 60 }}
             >
               <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: i.danger ? c.dangerSoft : c.muted, alignItems: "center", justifyContent: "center" }}>
@@ -133,6 +144,12 @@ export function ExerciseMenuSheet({
                   </Txt>
                 ) : null}
               </View>
+              {i.locked ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, height: 26, borderRadius: 13, paddingHorizontal: 9, backgroundColor: c.primary }}>
+                  <Lock size={12} color={c.primaryForeground} strokeWidth={2.8} />
+                  <Text style={{ fontFamily: FONT.extrabold, fontSize: 11, color: c.primaryForeground }}>PRO</Text>
+                </View>
+              ) : null}
             </Press>
           ))}
       </View>
@@ -142,13 +159,14 @@ export function ExerciseMenuSheet({
 
 export function PlateSheet({ open, onClose, ex, initialKg, barKg, plates }: { open: boolean; onClose: () => void; ex: Exercise | null; initialKg: number; barKg: number; plates: number[] }) {
   const { c } = useTheme();
+  const t = useT(workout);
   const [kg, setKg] = useState(initialKg);
   const bar = ex?.equipment === "barbell" || !ex ? barKg : barWeight(ex.equipment) || barKg;
   const load = platesFor(kg, bar, plates);
   return (
-    <Sheet open={open} onClose={onClose} title="Plate calculator" description={`${formatKg(bar)} kg bar. Plates for one side, heaviest first.`}>
-      <Stepper value={kg} onChange={setKg} step={2.5} min={bar} max={500} label="Target weight" suffix="target kg" />
-      <View accessibilityLabel="Plates on one side" style={{ marginTop: 18, minHeight: 120, borderRadius: 22, backgroundColor: c.soft, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingVertical: 16 }}>
+    <Sheet open={open} onClose={onClose} title={t("plates.title")} description={t("plates.body", { bar: formatKg(bar) })}>
+      <Stepper value={kg} onChange={setKg} step={2.5} min={bar} max={500} label={t("plates.target")} suffix={t("plates.targetKg")} />
+      <View accessibilityLabel={t("plates.oneSide")} style={{ marginTop: 18, minHeight: 120, borderRadius: 22, backgroundColor: c.soft, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingVertical: 16 }}>
         <View style={{ width: 44, height: 12, borderTopLeftRadius: 6, borderBottomLeftRadius: 6, backgroundColor: c.chart2 }} />
         {load.perSide.map((p, i) => (
           <View key={i} style={{ width: p >= 10 ? 24 : 17, height: 34 + Math.min(p, 25) * 2.6, borderRadius: 6, backgroundColor: c.foreground, alignItems: "center", justifyContent: "center" }}>
@@ -157,20 +175,20 @@ export function PlateSheet({ open, onClose, ex, initialKg, barKg, plates }: { op
         ))}
         {load.perSide.length === 0 ? (
           <Txt variant="small" tone="muted" style={{ marginLeft: 8 }}>
-            Empty bar
+            {t("plates.empty")}
           </Txt>
         ) : null}
       </View>
       <Txt variant="h3" tabular style={{ textAlign: "center", marginTop: 14 }}>
-        {load.perSide.length ? load.perSide.join(" + ") : "No plates"} <Txt tone="muted">per side</Txt>
+        {load.perSide.length ? load.perSide.join(" + ") : t("plates.none")} <Txt tone="muted">{t("plates.perSide")}</Txt>
       </Txt>
       {load.shortKg !== 0 ? (
         <Txt variant="small" tone="warn" style={{ textAlign: "center", marginTop: 4 }}>
-          Closest you can load: {formatKg(load.totalKg)} kg ({formatKg(Math.abs(load.shortKg))} kg {load.shortKg > 0 ? "short" : "over"}).
+          {t(load.shortKg > 0 ? "plates.short" : "plates.over", { total: formatKg(load.totalKg), diff: formatKg(Math.abs(load.shortKg)) })}
         </Txt>
       ) : (
         <Txt variant="small" tone="muted" style={{ textAlign: "center", marginTop: 4 }}>
-          Total {formatKg(load.totalKg)} kg
+          {t("plates.total", { total: formatKg(load.totalKg) })}
         </Txt>
       )}
     </Sheet>
@@ -178,18 +196,20 @@ export function PlateSheet({ open, onClose, ex, initialKg, barKg, plates }: { op
 }
 
 export function NotesSheet({ open, onClose, ex, onSave }: { open: boolean; onClose: () => void; ex: Exercise | null; onSave: (v: { note: string | null; machineSetting: string | null }) => void }) {
+  const t = useT(workout);
+  const tc = useT(common);
   const [note, setNote] = useState(ex?.note ?? "");
   const [machine, setMachine] = useState(ex?.machineSetting ?? "");
   return (
-    <Sheet open={open} onClose={onClose} title="Notes and settings" description={ex ? `Remembered for ${ex.name} next time.` : undefined}>
+    <Sheet open={open} onClose={onClose} title={t("notes.title")} description={ex ? t("notes.body", { name: ex.name }) : undefined}>
       <View style={{ gap: 18 }}>
-        <Field label="Machine settings" hint='For example "seat 4, pad 6".'>
-          <Input value={machine} onChangeText={setMachine} maxLength={120} accessibilityLabel="Machine settings" />
+        <Field label={t("notes.machine")} hint={t("notes.machineHint")}>
+          <Input value={machine} onChangeText={setMachine} maxLength={120} accessibilityLabel={t("notes.machine")} />
         </Field>
-        <Field label="Note">
-          <Input value={note} onChangeText={setNote} maxLength={500} multiline accessibilityLabel="Note" />
+        <Field label={t("notes.note")}>
+          <Input value={note} onChangeText={setNote} maxLength={500} multiline accessibilityLabel={t("notes.note")} />
         </Field>
-        <Button label="Save" size="lg" onPress={() => onSave({ note: note.trim() || null, machineSetting: machine.trim() || null })} />
+        <Button label={tc("act.save")} size="lg" onPress={() => onSave({ note: note.trim() || null, machineSetting: machine.trim() || null })} />
       </View>
     </Sheet>
   );
@@ -214,12 +234,13 @@ export function ConfirmSheet({
   onConfirm: () => void;
   children?: React.ReactNode;
 }) {
+  const tc = useT(common);
   return (
     <Sheet open={open} onClose={onClose} title={title} description={description}>
       {children}
       <View style={{ gap: 10, marginTop: children ? 16 : 0 }}>
         <Button label={confirm} size="lg" variant={danger ? "danger" : "primary"} icon={danger ? Trash2 : undefined} onPress={onConfirm} testID="confirm-action" />
-        <Button label="Cancel" size="lg" variant="secondary" onPress={onClose} />
+        <Button label={tc("act.cancel")} size="lg" variant="secondary" onPress={onClose} testID="confirm-cancel" />
       </View>
     </Sheet>
   );

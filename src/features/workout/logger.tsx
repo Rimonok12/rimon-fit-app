@@ -7,14 +7,17 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { router } from "expo-router";
 import { CalendarDays, Check, ChevronLeft, Ellipsis, Plus, Timer, Trash2 } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, Text, View, type ScrollViewInstance } from "react-native";
+import { ScrollView, View, type ScrollViewInstance } from "react-native";
+import { Text } from "@/ui/text";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { dispatch, nowIso, uuid } from "@/data/store";
+import { dispatch, nowIso, openUpgrade, useCan, uuid } from "@/data/store";
 import { ensureNotificationPermission, restTimer } from "@/device/rest-timer";
-import { formatDay, weekdayName } from "@/shared/dates";
+import { common } from "@/i18n/dict/common";
+import { workout } from "@/i18n/dict/workout";
+import { fmtDay, weekdayLabel } from "@/i18n/format";
+import { useLang, useT } from "@/i18n/use";
 import type { Exercise } from "@/shared/plan";
-import { DAY_LABELS } from "@/shared/rotation";
 import { e1rm, summarizeSession } from "@/shared/strength";
 import type { SessionExerciseRow, SetRow, WorkoutState } from "@/shared/workout-ops";
 import type { WorkoutContext } from "@/logic/views";
@@ -23,6 +26,7 @@ import { Button, IconButton, Press, Stagger, Stat, Txt } from "@/ui/kit";
 import { SyncBadge } from "@/ui/screen";
 import { FONT, RADIUS } from "@/ui/theme";
 import { useTheme } from "@/ui/theme-context";
+import { useDayLabel, useUnits } from "../app-hooks";
 import { ExercisePickerSheet } from "../exercise-list";
 import { defaultDraft, useDrafts, type Draft } from "./drafts";
 import { ExerciseCard } from "./exercise-card";
@@ -30,13 +34,14 @@ import { RestTimerBar } from "./rest-bar";
 import { ConfirmSheet, ExerciseMenuSheet, NotesSheet, PlateSheet, SwapSheet, type MenuAction } from "./sheets";
 
 function Elapsed({ startedAt }: { startedAt: string }) {
+  const t = useT(workout);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 15000);
     return () => clearInterval(t);
   }, []);
   const min = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 60000));
-  return <>{min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`}</>;
+  return <>{min < 60 ? t("elapsed.m", { m: min }) : t("elapsed.hm", { h: Math.floor(min / 60), m: min % 60 })}</>;
 }
 
 function fromIso(d: string) {
@@ -77,6 +82,13 @@ export function WorkoutLogger({
   onDeleted?: () => void;
 }) {
   const { c } = useTheme();
+  const t = useT(workout);
+  const tc = useT(common);
+  const { lang } = useLang();
+  const units = useUnits();
+  const dayLabel = useDayLabel();
+  const hints = useCan("progression_hints");
+  const supersets = useCan("supersets");
   const insets = useSafeAreaInsets();
   const session = state.session!;
   const [drafts, saveDrafts, clearDrafts] = useDrafts(session.id);
@@ -118,7 +130,7 @@ export function WorkoutLogger({
     const stored = (drafts[sx.id] ?? []).slice(0, needed);
     const lastWorking = [...sets].reverse().find((s) => s.kind === "working" || s.kind === "failure");
     const out = [...stored];
-    while (out.length < needed) out.push(defaultDraft(ex, ctx.last[ex.id] ?? [], doneWorking + out.length, lastWorking ? lastWorking.weightKg : null));
+    while (out.length < needed) out.push(defaultDraft(ex, ctx.last[ex.id] ?? [], doneWorking + out.length, lastWorking ? lastWorking.weightKg : null, hints, units.unit));
     return out;
   };
 
@@ -139,7 +151,7 @@ export function WorkoutLogger({
       return;
     }
     const seconds = kind === "warmup" ? Math.min(60, ex.restSec) : ex.restSec;
-    restTimer.start(seconds, `After ${ex.name}`);
+    restTimer.start(seconds, t("restAfter", { name: ex.name }));
   };
 
   const logSet = (sx: SessionExerciseRow, ex: Exercise, d: Draft) => {
@@ -201,6 +213,10 @@ export function WorkoutLogger({
         setNotesFor(sx);
         break;
       case "superset": {
+        if (!supersets) {
+          openUpgrade("supersets");
+          break;
+        }
         const next = state.exercises[i + 1];
         if (!next) break;
         const key = next.group ?? sx.group ?? `s${uuid().slice(0, 4)}`;
@@ -291,7 +307,8 @@ export function WorkoutLogger({
   }).length;
 
   const groupNames = new Map<string, string>();
-  for (const sx of state.exercises) if (sx.group && !groupNames.has(sx.group)) groupNames.set(sx.group, `Superset ${String.fromCharCode(65 + groupNames.size)}`);
+  for (const sx of state.exercises) if (sx.group && !groupNames.has(sx.group)) groupNames.set(sx.group, t("superset", { letter: String.fromCharCode(65 + groupNames.size) }));
+  const volume = units.unit === "lb" ? Math.round(units.toDisplay(summary.volumeKg)) : summary.volumeKg;
 
   const finish = () => {
     dispatch({ type: "session.update", data: { id: session.id, status: "done", finishedAt: nowIso() } });
@@ -318,19 +335,19 @@ export function WorkoutLogger({
     <View style={{ flex: 1, backgroundColor: c.background }}>
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 12, backgroundColor: c.background, borderBottomWidth: 1, borderBottomColor: c.border }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          {withBack ? <IconButton icon={ChevronLeft} label="Back" variant="plain" iconSize={26} size={40} style={{ marginLeft: -8 }} onPress={() => router.back()} /> : null}
+          {withBack ? <IconButton icon={ChevronLeft} label={tc("act.back")} variant="plain" iconSize={26} size={40} style={{ marginLeft: -8 }} onPress={() => router.back()} /> : null}
           <View style={{ flex: 1, minWidth: 0 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
               <Press
                 onPress={() => pickDate(session.date, ctx.today, (d) => dispatch({ type: "session.update", data: { id: session.id, date: d } }))}
                 accessibilityRole="button"
-                accessibilityLabel={`Workout date ${weekdayName(session.date)} ${formatDay(session.date)}. Tap to change.`}
+                accessibilityLabel={`${t("changeDate")}: ${weekdayLabel(session.date, lang)} ${fmtDay(session.date, lang)}`}
                 style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 34, borderRadius: RADIUS.pill, paddingHorizontal: 11, backgroundColor: c.muted }}
                 hitSlop={6}
               >
                 <CalendarDays size={15} color={c.foreground} strokeWidth={2.4} />
                 <Text style={{ fontFamily: FONT.semibold, fontSize: 13.5, color: c.foreground }}>
-                  {weekdayName(session.date, true)}, {formatDay(session.date)}
+                  {weekdayLabel(session.date, lang, true)}, {fmtDay(session.date, lang)}
                 </Text>
               </Press>
               {live ? (
@@ -342,22 +359,22 @@ export function WorkoutLogger({
                 </View>
               ) : (
                 <Txt variant="caption" tone="muted">
-                  {session.status === "done" ? "Completed" : "In progress"}
+                  {session.status === "done" ? t("completed") : t("inProgress")}
                 </Txt>
               )}
             </View>
             <Text numberOfLines={1} style={{ fontFamily: FONT.extrabold, fontSize: 23, letterSpacing: -0.5, color: c.foreground, marginTop: 6 }} accessibilityRole="header">
-              {DAY_LABELS[session.dayType]} <Text style={{ color: c.mutedForeground }}>· {session.variant}</Text>
+              {dayLabel(session.dayType)} <Text style={{ color: c.mutedForeground }}>· {session.variant}</Text>
             </Text>
           </View>
           <SyncBadge />
-          <IconButton icon={Ellipsis} label="Workout options" onPress={() => setOptions(true)} />
-          {session.status === "active" ? <Button label="Finish" size="md" onPress={() => setFinishing(true)} style={{ paddingHorizontal: 18 }} testID="finish-open" /> : null}
+          <IconButton icon={Ellipsis} label={t("options")} onPress={() => setOptions(true)} testID="workout-options" />
+          {session.status === "active" ? <Button label={t("finish")} size="md" onPress={() => setFinishing(true)} style={{ paddingHorizontal: 18 }} testID="finish-open" /> : null}
         </View>
         <View
           onLayout={(e) => setBarW(e.nativeEvent.layout.width)}
           accessibilityRole="progressbar"
-          accessibilityLabel={`${doneTotal} of ${plannedTotal} sets done`}
+          accessibilityLabel={t("progress", { done: doneTotal, total: plannedTotal })}
           style={{ marginTop: 12, height: 7, borderRadius: 4, overflow: "hidden", backgroundColor: c.muted }}
         >
           <Animated.View style={[{ height: 7, borderRadius: 4, backgroundColor: c.chart1 }, barStyle]} />
@@ -411,8 +428,8 @@ export function WorkoutLogger({
             );
           })}
         </View>
-        <Button label="Add exercise" icon={Plus} variant="outline" size="lg" onPress={() => setAdding(true)} style={{ marginTop: 16 }} />
-        {session.status === "active" ? <Button label="Finish workout" icon={Check} size="lg" onPress={() => setFinishing(true)} style={{ marginTop: 10 }} /> : null}
+        <Button label={t("addExercise")} icon={Plus} variant="outline" size="lg" onPress={() => setAdding(true)} style={{ marginTop: 16 }} />
+        {session.status === "active" ? <Button label={t("finishWorkout")} icon={Check} size="lg" onPress={() => setFinishing(true)} style={{ marginTop: 10 }} /> : null}
       </ScrollView>
 
       {live ? <RestTimerBar bottom={restBottom} /> : null}
@@ -445,39 +462,43 @@ export function WorkoutLogger({
       <ConfirmSheet
         open={!!removing}
         onClose={() => setRemoving(null)}
-        title="Remove exercise?"
-        description={removing ? `${byId.get(removing.exerciseId)?.name ?? "This exercise"} and its ${(setsBySx.get(removing.id) ?? []).length} logged sets leave this workout.` : undefined}
-        confirm="Remove"
+        title={`${tc("act.remove")}?`}
+        description={
+          removing
+            ? t((setsBySx.get(removing.id) ?? []).length === 1 ? "removeConfirmOne" : "removeConfirm", { name: byId.get(removing.exerciseId)?.name ?? "", n: (setsBySx.get(removing.id) ?? []).length })
+            : undefined
+        }
+        confirm={tc("act.remove")}
         danger
         onConfirm={() => {
           if (removing) dispatch({ type: "sx.delete", data: { id: removing.id } });
           setRemoving(null);
         }}
       />
-      <ExercisePickerSheet open={adding} onClose={() => setAdding(false)} title="Add exercise" library={library} exclude={inSession} onPick={addExercise} />
+      <ExercisePickerSheet open={adding} onClose={() => setAdding(false)} title={t("addExercise")} library={library} exclude={inSession} onPick={addExercise} />
 
-      <Sheet open={finishing} onClose={() => setFinishing(false)} title="Finish workout?" description="Planned sets you did not tick are not saved.">
+      <Sheet open={finishing} onClose={() => setFinishing(false)} title={t("finish.title")} description={t("finish.body")} testID="finish-sheet">
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
           {[
-            ["Duration", summary.durationMin !== null ? `${summary.durationMin} min` : "-"],
-            ["Sets", String(summary.hardSets)],
-            ["Volume", `${summary.volumeKg.toLocaleString("en-US")} kg`],
-            ["Records", String(prCount)],
+            [t("finish.duration"), summary.durationMin !== null ? `${summary.durationMin} ${tc("unit.min")}` : "-"],
+            [t("finish.sets"), String(summary.hardSets)],
+            [t("finish.volume"), `${volume.toLocaleString("en-US")} ${units.label}`],
+            [t("finish.records"), String(prCount)],
           ].map(([k, v]) => (
             <Stat key={k} label={k!} value={v!} style={{ width: "48%", flexGrow: 1 }} />
           ))}
         </View>
         <View style={{ gap: 10, marginTop: 18 }}>
-          <Button label="Finish and save" icon={Check} size="lg" onPress={finish} testID="finish-confirm" />
-          <Button label="Keep going" size="lg" variant="secondary" onPress={() => setFinishing(false)} />
+          <Button label={t("finish.save")} icon={Check} size="lg" onPress={finish} testID="finish-confirm" />
+          <Button label={t("finish.keepGoing")} size="lg" variant="secondary" onPress={() => setFinishing(false)} />
         </View>
       </Sheet>
 
-      <Sheet open={options} onClose={() => setOptions(false)} title="Workout options">
+      <Sheet open={options} onClose={() => setOptions(false)} title={t("options")}>
         <Txt variant="small" tone="muted">
-          Deleting removes this workout and all {state.sets.length} logged {state.sets.length === 1 ? "set" : "sets"} from your history.
+          {t(state.sets.length === 1 ? "delete.bodyOne" : "delete.body", { n: state.sets.length })}
         </Txt>
-        <Button label="Delete workout" icon={Trash2} variant="danger" size="lg" onPress={deleteWorkout} style={{ marginTop: 16 }} />
+        <Button label={t("delete.button")} icon={Trash2} variant="danger" size="lg" onPress={deleteWorkout} style={{ marginTop: 16 }} testID="delete-workout" />
       </Sheet>
     </View>
   );

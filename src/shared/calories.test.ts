@@ -63,3 +63,31 @@ describe("cardio MET", () => {
     expect(metFor("unknown")).toBe(6);
   });
 });
+
+describe("goal-based targets", () => {
+  const base = { ...DEFAULT_PROFILE, calorieMode: "goal" as const };
+  it("keeps the owner's fixed setup identical", async () => {
+    const { dailyTargets: dt } = await import("./calories");
+    expect(dt({ ...DEFAULT_PROFILE, calorieMode: "fixed" }, 86, 2026)).toEqual(dt(DEFAULT_PROFILE, 86, 2026));
+    expect(dt({ ...DEFAULT_PROFILE, calorieMode: "fixed", goal: "muscle_gain" }, 86, 2026).kcal).toBe(2250);
+  });
+
+  it("adjusts maintenance by the goal", () => {
+    // tdee 2804.53
+    expect(dailyTargets({ ...base, goal: "fat_loss" }, 86, 2026).kcal).toBe(roundTo(2804.53 * 0.825, 50));
+    expect(dailyTargets({ ...base, goal: "muscle_gain" }, 86, 2026).kcal).toBe(roundTo(2804.53 * 1.1, 50));
+    expect(dailyTargets({ ...base, goal: "recomp" }, 86, 2026).kcal).toBe(2800);
+    expect(dailyTargets({ ...base, goal: "strength" }, 86, 2026).kcal).toBe(2800);
+  });
+
+  it("derives activity and goal weight for new accounts", async () => {
+    const { activityFor, defaultGoalWeight } = await import("./calories");
+    expect(activityFor(3)).toBe(1.375);
+    expect(activityFor(6)).toBe(1.55);
+    expect(activityFor(7)).toBe(1.725);
+    // 172.7 cm at BMI 25 = 74.56 kg -> 74.5
+    expect(defaultGoalWeight("fat_loss", 86, 172.7)).toBe(74.5);
+    expect(defaultGoalWeight("fat_loss", 60, 172.7)).toBe(60);
+    expect(defaultGoalWeight("muscle_gain", 86.3, 172.7)).toBe(86.5);
+  });
+});

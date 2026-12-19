@@ -1,17 +1,23 @@
 /** Calories and the daily log: intake, weigh-in, steps, water, sleep and cardio. */
 import { Activity, Bike, Check, Droplets, Footprints, Info, Moon, Plus, Scale, Trash2 } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, View } from "react-native";
+import { Text } from "@/ui/text";
 import { haptics } from "@/device/haptics";
 import { api } from "@/data/api";
-import { dispatch, refresh, useData } from "@/data/store";
+import { dispatch, refresh, useCan, useData } from "@/data/store";
+import { calories as caloriesDict } from "@/i18n/dict/calories";
+import { common } from "@/i18n/dict/common";
+import { fmtDay, weekdayLabel } from "@/i18n/format";
+import { useLang, useT } from "@/i18n/use";
 import { cardioKcal, metFor, sevenDayAverage } from "@/shared/calories";
-import { addDays, formatDay, weekdayName, type ISODate } from "@/shared/dates";
-import { formatKg } from "@/shared/progression";
+import { addDays, type ISODate } from "@/shared/dates";
 import { caloriesView } from "@/logic/views";
 import type { Data } from "@/logic/derive";
 import type { DailyRow } from "@/logic/snapshot";
+import { useUnits } from "@/features/app-hooks";
 import { LoadingScreen } from "@/features/loading";
+import { ProLock } from "@/features/pro";
 import { Field, Sheet, Stepper } from "@/ui/controls";
 import { Ring } from "@/ui/graphics";
 import { Button, Card, Chip, Divider, IconButton, Press, SectionTitle, Stagger, Txt } from "@/ui/kit";
@@ -30,12 +36,28 @@ function Bar({ value, max }: { value: number; max: number }) {
 
 export default function CaloriesTab() {
   const data = useData();
+  const open = useCan("calories");
+  const t = useT(caloriesDict);
   if (!data) return <LoadingScreen />;
+  if (!open) {
+    // calories, macros and the daily log are Pro; the data is kept on the server
+    return (
+      <Screen title={t("title")} subtitle={t("freeSub")} right={<SyncBadge />}>
+        <Stagger index={0}>
+          <ProLock title={t("lockTitle")} body={t("lockBody")} feature="calories" />
+        </Stagger>
+      </Screen>
+    );
+  }
   return <CaloriesScreen data={data} />;
 }
 
 function CaloriesScreen({ data }: { data: Data }) {
   const { c, dark } = useTheme();
+  const t = useT(caloriesDict);
+  const tc = useT(common);
+  const { lang } = useLang();
+  const units = useUnits();
   const view = useMemo(() => caloriesView(data.snapshot.settings, data.weights), [data]);
   const [date, setDate] = useState<ISODate>(view.today);
   const [saved, setSaved] = useState<string | null>(null);
@@ -79,7 +101,7 @@ function CaloriesScreen({ data }: { data: Data }) {
     if (dispatch({ type: "daily.upsert", data: { date, steps: Math.round(steps), waterMl: Math.round(water * 1000), sleepMin: Math.round(sleep * 60) } })) flash("checkin");
   };
   const saveWeight = () => {
-    if (dispatch({ type: "bodyweight.upsert", data: { date, weightKg: Math.round(kg * 10) / 10 } })) flash("weight");
+    if (dispatch({ type: "bodyweight.upsert", data: { date, weightKg: Math.round(kg * 100) / 100 } })) flash("weight");
   };
 
   const eaten = day.kcal ?? 0;
@@ -92,7 +114,7 @@ function CaloriesScreen({ data }: { data: Data }) {
   let i = 0;
 
   return (
-    <Screen title="Calories" subtitle="Recomposition: lose fat, keep the muscle." right={<SyncBadge />}>
+    <Screen title={t("title")} subtitle={t(`sub.${data.snapshot.settings.goal}`)} right={<SyncBadge />}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20, marginBottom: 16 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 20 }} accessibilityRole="tablist">
         {days.slice(0, 7).map((d) => {
           const active = d === date;
@@ -102,7 +124,7 @@ function CaloriesScreen({ data }: { data: Data }) {
               haptic="tick"
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
-              accessibilityLabel={`${weekdayName(d)} ${formatDay(d)}`}
+              accessibilityLabel={`${weekdayLabel(d, lang)} ${fmtDay(d, lang)}`}
               onPress={() => pick(d)}
               style={{
                 width: 54,
@@ -116,7 +138,7 @@ function CaloriesScreen({ data }: { data: Data }) {
                 boxShadow: !dark && !active ? "0px 1px 2px rgba(20,22,15,0.04), 0px 6px 16px -12px rgba(20,22,15,0.16)" : undefined,
               }}
             >
-              <Text style={{ fontFamily: FONT.semibold, fontSize: 12, color: active ? c.background : c.mutedForeground, opacity: active ? 0.75 : 1 }}>{weekdayName(d, true)}</Text>
+              <Text style={{ fontFamily: FONT.semibold, fontSize: 12, color: active ? c.background : c.mutedForeground, opacity: active ? 0.75 : 1 }}>{weekdayLabel(d, lang, true)}</Text>
               <Text style={{ fontFamily: FONT.extrabold, fontSize: 18, color: active ? c.background : c.foreground }}>{d.slice(8)}</Text>
             </Press>
           );
@@ -128,40 +150,40 @@ function CaloriesScreen({ data }: { data: Data }) {
           <Card>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
               <View style={{ width: 136, height: 136 }}>
-                <Ring value={eaten} max={targets.kcal} size={136} label={`${eaten} of ${targets.kcal} kcal`} />
+                <Ring value={eaten} max={targets.kcal} size={136} label={t("ringLabel", { eaten, target: targets.kcal })} />
                 <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center" }}>
                   <Txt variant="h2" tabular>
                     {Math.abs(left).toLocaleString("en-US")}
                   </Txt>
                   <Txt variant="caption" tone="muted">
-                    {left >= 0 ? "kcal left" : "kcal over"}
+                    {left >= 0 ? t("left") : t("over")}
                   </Txt>
                 </View>
               </View>
               <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
                 <View>
                   <Txt variant="caption" tone="muted">
-                    Target
+                    {t("target")}
                   </Txt>
                   <Txt variant="h2" tabular testID="kcal-target">
-                    {targets.kcal.toLocaleString("en-US")} kcal
+                    {targets.kcal.toLocaleString("en-US")} {tc("unit.kcal")}
                   </Txt>
                 </View>
                 <View>
                   <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                    <Txt variant="smallStrong">Protein</Txt>
+                    <Txt variant="smallStrong">{t("protein")}</Txt>
                     <Txt variant="small" tone="muted" tabular>
-                      {proteinEaten} / {targets.proteinG} g
+                      {proteinEaten} / {targets.proteinG} {tc("unit.g")}
                     </Txt>
                   </View>
                   <Bar value={proteinEaten} max={targets.proteinG} />
                 </View>
                 <View style={{ flexDirection: "row", gap: 14 }}>
                   <Txt variant="small" tabular>
-                    <Txt variant="small" tone="muted">Fat</Txt> <Txt variant="smallStrong">{targets.fatG} g</Txt>
+                    <Txt variant="small" tone="muted">{t("fat")}</Txt> <Txt variant="smallStrong">{targets.fatG} {tc("unit.g")}</Txt>
                   </Txt>
                   <Txt variant="small" tabular>
-                    <Txt variant="small" tone="muted">Carbs</Txt> <Txt variant="smallStrong">{targets.carbsG} g</Txt>
+                    <Txt variant="small" tone="muted">{t("carbs")}</Txt> <Txt variant="smallStrong">{targets.carbsG} {tc("unit.g")}</Txt>
                   </Txt>
                 </View>
               </View>
@@ -169,7 +191,12 @@ function CaloriesScreen({ data }: { data: Data }) {
             <View style={{ flexDirection: "row", gap: 8, marginTop: 16, backgroundColor: c.soft, borderRadius: RADIUS.lg, padding: 12 }}>
               <Info size={16} color={c.mutedForeground} style={{ marginTop: 1 }} />
               <Txt variant="caption" tone="muted" style={{ flex: 1, fontFamily: FONT.medium }}>
-                Estimate from {view.basedOn} ({targets.weightKg.toFixed(1)} kg): BMR {targets.bmr.toLocaleString("en-US")}, maintenance about {targets.tdee.toLocaleString("en-US")} kcal. It updates as your weight changes. A guide, not medical advice.
+                {t("estimate", {
+                  from: t(view.basedOn),
+                  weight: `${units.w(targets.weightKg)} ${units.label}`,
+                  bmr: targets.bmr.toLocaleString("en-US"),
+                  tdee: targets.tdee.toLocaleString("en-US"),
+                })}
               </Txt>
             </View>
           </Card>
@@ -177,60 +204,71 @@ function CaloriesScreen({ data }: { data: Data }) {
 
         <Stagger index={i++}>
           <Card>
-            <SectionTitle>Eaten {date === view.today ? "today" : formatDay(date)}</SectionTitle>
+            <SectionTitle>{date === view.today ? t("eatenToday") : t("eatenOn", { date: fmtDay(date, lang) })}</SectionTitle>
             <View style={{ gap: 18, marginTop: 16 }}>
-              <Field label="Calories (kcal)">
-                <Stepper value={kcal} onChange={setKcal} step={50} min={0} max={10000} decimals={0} label="Calories" testID="kcal" />
+              <Field label={t("caloriesField")}>
+                <Stepper value={kcal} onChange={setKcal} step={50} min={0} max={10000} decimals={0} label={t("calories")} testID="kcal" />
               </Field>
-              <Field label="Protein (g)">
-                <Stepper value={protein} onChange={setProtein} step={5} min={0} max={600} decimals={0} label="Protein" testID="protein" />
+              <Field label={t("proteinField")}>
+                <Stepper value={protein} onChange={setProtein} step={5} min={0} max={600} decimals={0} label={t("protein")} testID="protein" />
               </Field>
             </View>
-            <Button label={saved === "intake" ? "Saved" : "Save intake"} icon={saved === "intake" ? Check : undefined} size="lg" style={{ marginTop: 18 }} onPress={saveIntake} testID="save-intake" />
+            <Button label={saved === "intake" ? tc("act.saved") : t("saveIntake")} icon={saved === "intake" ? Check : undefined} size="lg" style={{ marginTop: 18 }} onPress={saveIntake} testID="save-intake" />
           </Card>
         </Stagger>
 
         <Stagger index={i++}>
           <Card>
-            <SectionTitle icon={Scale}>Weigh-in</SectionTitle>
+            <SectionTitle icon={Scale}>{t("weighIn")}</SectionTitle>
             <Txt variant="small" tone="muted" style={{ marginTop: 4 }}>
-              7-day average {sevenDayAverage(weights, date)?.toFixed(1) ?? "-"} kg. Weigh in the morning, after the toilet, before food.
+              {t("weighHint", { avg: (() => { const a = sevenDayAverage(weights, date); return a !== null ? `${units.w(a)} ${units.label}` : "-"; })() })}
             </Txt>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginTop: 14 }}>
-              <Stepper style={{ flex: 1 }} value={kg} onChange={setKg} step={0.1} min={30} max={300} decimals={1} label="Body weight" suffix={weightOn !== null ? `logged ${formatKg(weightOn)}` : "kg"} testID="cal-weight" />
-              <Button label={saved === "weight" ? "Saved" : "Save"} onPress={saveWeight} testID="cal-save-weight" />
+              <Stepper
+                style={{ flex: 1 }}
+                value={units.toDisplay(kg)}
+                onChange={(v) => setKg(units.toKg(v))}
+                step={units.unit === "lb" ? 0.2 : 0.1}
+                min={units.unit === "lb" ? 66 : 30}
+                max={units.unit === "lb" ? 660 : 300}
+                decimals={1}
+                label={t("bodyWeight")}
+                suffix={weightOn !== null ? `✓ ${units.w(weightOn)}` : units.label}
+                testID="cal-weight"
+              />
+              <Button label={saved === "weight" ? tc("act.saved") : tc("act.save")} onPress={saveWeight} testID="cal-save-weight" />
             </View>
           </Card>
         </Stagger>
 
         <Stagger index={i++}>
           <Card>
-            <SectionTitle>Daily check-in</SectionTitle>
+            <SectionTitle>{t("checkin")}</SectionTitle>
             <View style={{ gap: 18, marginTop: 16 }}>
-              <Field label="Steps">
-                <Stepper value={steps} onChange={setSteps} step={500} min={0} max={100000} decimals={0} label="Steps" />
+              <Field label={t("steps")}>
+                <Stepper value={steps} onChange={setSteps} step={500} min={0} max={100000} decimals={0} label={t("steps")} />
               </Field>
               <View style={{ flexDirection: "row", gap: 12 }}>
                 <View style={{ flex: 1 }}>
-                  <Field label="Water (L)">
-                    <Stepper size="sm" value={water} onChange={setWater} step={0.25} min={0} max={10} decimals={2} label="Water" />
+                  <Field label={t("waterField")}>
+                    <Stepper size="sm" value={water} onChange={setWater} step={0.25} min={0} max={10} decimals={2} label={t("water")} />
                   </Field>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Field label="Sleep (h)">
-                    <Stepper size="sm" value={sleep} onChange={setSleep} step={0.25} min={0} max={16} decimals={2} label="Sleep" />
+                  <Field label={t("sleepField")}>
+                    <Stepper size="sm" value={sleep} onChange={setSleep} step={0.25} min={0} max={16} decimals={2} label={t("sleep")} />
                   </Field>
                 </View>
               </View>
             </View>
-            <Button label={saved === "checkin" ? "Saved" : "Save check-in"} icon={saved === "checkin" ? Check : undefined} variant="secondary" size="lg" style={{ marginTop: 18 }} onPress={saveCheckin} />
+            <Button label={saved === "checkin" ? tc("act.saved") : t("saveCheckin")} icon={saved === "checkin" ? Check : undefined} variant="secondary" size="lg" style={{ marginTop: 18 }} onPress={saveCheckin} />
           </Card>
         </Stagger>
 
         <Stagger index={i++}>
           <Card>
-            <SectionTitle icon={Bike} right={<Button label="Add" icon={Plus} size="sm" variant="secondary" onPress={() => setAddingCardio(true)} />}>
-              Cardio
+            <SectionTitle icon={Bike} right={<Button label={tc("act.add")} icon={Plus} size="sm" variant="secondary" onPress={() => setAddingCardio(true)} />}>
+              {t("cardio")}
             </SectionTitle>
             <View style={{ marginTop: 8 }}>
               {cardioDay.map((x, j) => (
@@ -243,13 +281,14 @@ function CaloriesScreen({ data }: { data: Data }) {
                         {nameOf.get(x.exerciseId) ?? x.exerciseId}
                       </Txt>
                       <Txt variant="small" tone="muted" tabular>
-                        {x.minutes} min{x.distanceKm ? ` · ${x.distanceKm} km` : ""}
-                        {x.kcal ? ` · about ${x.kcal} kcal` : ""}
+                        {x.minutes} {tc("unit.min")}
+                        {x.distanceKm ? ` · ${x.distanceKm} ${tc("unit.km")}` : ""}
+                        {x.kcal ? ` · ${t("aboutKcal", { n: x.kcal })}` : ""}
                       </Txt>
                     </View>
                     <IconButton
                       icon={Trash2}
-                      label="Delete cardio entry"
+                      label={t("deleteCardio")}
                       variant="plain"
                       color={c.mutedForeground}
                       onPress={async () => {
@@ -262,7 +301,7 @@ function CaloriesScreen({ data }: { data: Data }) {
               ))}
               {cardioDay.length === 0 ? (
                 <Txt variant="small" tone="muted" style={{ paddingVertical: 8 }}>
-                  No cardio logged for this day.
+                  {t("noCardio")}
                 </Txt>
               ) : null}
             </View>
@@ -271,28 +310,28 @@ function CaloriesScreen({ data }: { data: Data }) {
 
         <Stagger index={i++}>
           <Card>
-            <SectionTitle>Last 14 days</SectionTitle>
+            <SectionTitle>{t("last14")}</SectionTitle>
             <View style={{ flexDirection: "row", marginTop: 12, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: c.border }}>
               <Txt variant="caption" tone="muted" style={{ flex: 1.5 }}>
-                Day
+                {t("day")}
               </Txt>
               <Txt variant="caption" tone="muted" style={{ flex: 1, textAlign: "right" }}>
-                kcal
+                {tc("unit.kcal")}
               </Txt>
-              <Txt variant="caption" tone="muted" style={{ flex: 0.9, textAlign: "right" }}>
-                Prot.
-              </Txt>
-              <View style={{ flex: 1, alignItems: "flex-end" }} accessibilityLabel="Steps">
+              <View style={{ flex: 0.9, alignItems: "flex-end" }} accessibilityLabel={t("protein")}>
+                <Text style={{ fontFamily: FONT.semibold, fontSize: 12.5, color: c.mutedForeground }}>{tc("unit.g")}</Text>
+              </View>
+              <View style={{ flex: 1, alignItems: "flex-end" }} accessibilityLabel={t("steps")}>
                 <Footprints size={14} color={c.mutedForeground} />
               </View>
-              <View style={{ flex: 0.7, alignItems: "flex-end" }} accessibilityLabel="Water">
+              <View style={{ flex: 0.7, alignItems: "flex-end" }} accessibilityLabel={t("water")}>
                 <Droplets size={14} color={c.mutedForeground} />
               </View>
-              <View style={{ flex: 0.7, alignItems: "flex-end" }} accessibilityLabel="Sleep">
+              <View style={{ flex: 0.7, alignItems: "flex-end" }} accessibilityLabel={t("sleep")}>
                 <Moon size={14} color={c.mutedForeground} />
               </View>
               <Txt variant="caption" tone="muted" style={{ flex: 1, textAlign: "right" }}>
-                kg
+                {units.label}
               </Txt>
             </View>
             {days.map((d) => {
@@ -303,7 +342,7 @@ function CaloriesScreen({ data }: { data: Data }) {
               return (
                 <View key={d} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: c.border }}>
                   <Txt variant="caption" style={{ flex: 1.5 }} numberOfLines={1}>
-                    {weekdayName(d, true)} {formatDay(d)}
+                    {weekdayLabel(d, lang, true)} {fmtDay(d, lang)}
                   </Txt>
                   <Txt variant="caption" tabular style={[cell, over ? { color: c.warn, fontFamily: FONT.extrabold } : null]}>
                     {r.kcal ?? "-"}
@@ -321,7 +360,7 @@ function CaloriesScreen({ data }: { data: Data }) {
                     {r.sleepMin ? (r.sleepMin / 60).toFixed(1) : "-"}
                   </Txt>
                   <Txt variant="caption" tabular style={cell}>
-                    {w ? w.toFixed(1) : "-"}
+                    {w ? units.toDisplay(w).toFixed(1) : "-"}
                   </Txt>
                 </View>
               );
@@ -361,6 +400,10 @@ function CardioSheet({
   onSaved: () => void;
 }) {
   const { c } = useTheme();
+  const t = useT(caloriesDict);
+  const tc = useT(common);
+  const { lang } = useLang();
+  const units = useUnits();
   const [exerciseId, setExerciseId] = useState(options[0]?.id ?? "");
   const [minutes, setMinutes] = useState(20);
   const [distance, setDistance] = useState(0);
@@ -370,37 +413,35 @@ function CardioSheet({
   const [busy, setBusy] = useState(false);
   const kcal = cardioKcal(metFor(exerciseId), weightKg, minutes);
   return (
-    <Sheet open={open} onClose={onClose} title="Add cardio" description={`For ${formatDay(date, true)}`}>
+    <Sheet open={open} onClose={onClose} title={t("addCardio")} description={t("forDate", { date: fmtDay(date, lang, true) })}>
       <View style={{ gap: 18 }}>
-        <Field label="Activity">
+        <Field label={t("activity")}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
             {options.map((o) => (
               <Chip key={o.id} label={o.name} active={o.id === exerciseId} onPress={() => setExerciseId(o.id)} />
             ))}
           </View>
         </Field>
-        <Field label="Minutes">
-          <Stepper value={minutes} onChange={setMinutes} step={5} min={1} max={600} decimals={0} label="Minutes" />
+        <Field label={t("minutes")}>
+          <Stepper value={minutes} onChange={setMinutes} step={5} min={1} max={600} decimals={0} label={t("minutes")} />
         </Field>
         <View style={{ flexDirection: "row", gap: 8 }}>
           <View style={{ flex: 1 }}>
-            <Field label="Km">
-              <Stepper size="sm" value={distance} onChange={setDistance} step={0.5} min={0} max={200} decimals={1} label="Distance" />
+            <Field label={t("distanceField")}>
+              <Stepper size="sm" value={distance} onChange={setDistance} step={0.5} min={0} max={200} decimals={1} label={t("distance")} />
             </Field>
           </View>
           <View style={{ flex: 1 }}>
-            <Field label="Incline %">
-              <Stepper size="sm" value={incline} onChange={setIncline} step={1} min={0} max={30} decimals={0} label="Incline" />
+            <Field label={t("inclineField")}>
+              <Stepper size="sm" value={incline} onChange={setIncline} step={1} min={0} max={30} decimals={0} label={t("incline")} />
             </Field>
           </View>
         </View>
-        <Field label="Speed km/h">
-          <Stepper value={speed} onChange={setSpeed} step={0.5} min={0} max={30} decimals={1} label="Speed" />
+        <Field label={t("speedField")}>
+          <Stepper value={speed} onChange={setSpeed} step={0.5} min={0} max={30} decimals={1} label={t("speed")} />
         </Field>
         <View style={{ backgroundColor: c.soft, borderRadius: RADIUS.lg, padding: 14 }}>
-          <Txt variant="small">
-            About <Txt variant="smallStrong">{kcal} kcal</Txt> at {formatKg(Math.round(weightKg * 10) / 10)} kg (rough estimate).
-          </Txt>
+          <Txt variant="small">{t("cardioEst", { kcal: `${kcal} ${tc("unit.kcal")}`, weight: `${units.w(weightKg)} ${units.label}` })}</Txt>
         </View>
         {error ? (
           <Txt variant="smallStrong" tone="danger">
@@ -408,7 +449,7 @@ function CardioSheet({
           </Txt>
         ) : null}
         <Button
-          label="Save cardio"
+          label={t("saveCardio")}
           size="lg"
           busy={busy}
           onPress={async () => {
@@ -418,7 +459,7 @@ function CardioSheet({
             });
             setBusy(false);
             if (r.ok) onSaved();
-            else setError(r.error === "offline" ? "You are offline. Cardio needs a connection to save." : "Could not save.");
+            else if (r.status !== 402) setError(r.error === "offline" ? t("offline") : t("failed"));
           }}
         />
       </View>
