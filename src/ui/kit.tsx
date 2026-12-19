@@ -239,7 +239,7 @@ export function Segmented<T extends string>({
     x.set(withSpring(index * segW, { damping: 20, stiffness: 260, mass: 0.7 }));
   }, [index, segW, x]);
   const pill = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
-  const h = size === "sm" ? 40 : 48;
+  const h = size === "sm" ? 44 : 48;
   return (
     <View
       accessibilityRole="tablist"
@@ -265,7 +265,7 @@ export function Segmented<T extends string>({
               if (!active) haptics.tick();
               onChange(o.value);
             }}
-            style={{ flex: 1, alignItems: "center", justifyContent: "center", minHeight: 44 }}
+            style={{ flex: 1, alignItems: "center", justifyContent: "center" }}
           >
             <Text style={{ fontFamily: active ? FONT.bold : FONT.semibold, fontSize: size === "sm" ? 13.5 : 14.5, color: active ? c.foreground : c.mutedForeground }} numberOfLines={1}>
               {o.label}

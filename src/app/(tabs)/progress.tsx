@@ -47,7 +47,7 @@ export default function ProgressTab() {
             sub={p.avgChange !== null ? `${p.avgChange > 0 ? "+" : ""}${p.avgChange} kg in 4 weeks` : "Log weigh-ins for a trend"}
             style={{ width: "48%", flexGrow: 1, backgroundColor: c.card }}
           />
-          <Stat label="This week" value={`${p.workouts.thisWeek} workouts`} sub="Friday is rest" style={{ width: "48%", flexGrow: 1, backgroundColor: c.card }} />
+          <Stat label="This week" value={`${p.workouts.thisWeek} ${p.workouts.thisWeek === 1 ? "workout" : "workouts"}`} sub="Friday is rest" style={{ width: "48%", flexGrow: 1, backgroundColor: c.card }} />
           <Stat label="Streak" value={`${p.streak.current} days`} sub={`Best ${p.streak.best}`} style={{ width: "48%", flexGrow: 1, backgroundColor: c.card }} />
           <Stat
             label="Waist to height"

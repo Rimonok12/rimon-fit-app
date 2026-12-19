@@ -124,12 +124,12 @@ export function MuscleMap({ primary, secondary = [], width = 96, label }: { prim
     list.map((r, i) => {
       const on = r.m === primary || (primary === "full_body" && r.m !== "cardio");
       const half = !on && sec.has(r.m);
-      return <Shape key={i} r={r} fill={on || half ? c.chart1 : c.border} opacity={on ? 1 : half ? 0.45 : 0.9} />;
+      return <Shape key={i} r={r} fill={on || half ? c.chart1 : c.muted} opacity={on ? 1 : half ? 0.5 : 1} />;
     });
   return (
     <Svg width={width} height={(width * 100) / 120} viewBox="0 0 120 100" accessibilityLabel={label ?? `Works ${primary.replace("_", " ")}`}>
-      <Body cx={28} fill={c.muted} />
-      <Body cx={92} fill={c.muted} />
+      <Body cx={28} fill={c.input} />
+      <Body cx={92} fill={c.input} />
       {regions(FRONT)}
       {regions(BACK)}
     </Svg>
@@ -236,15 +236,15 @@ export function LineChart({
   const fmt = (v: number) => v.toFixed(decimals);
   return (
     <View accessible accessibilityLabel={`${label}: ${points.length} points, latest ${fmt(points.at(-1)!.value)} ${unit}`}>
-      <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, marginBottom: 6, minHeight: 26 }}>
+      <View style={{ marginBottom: 8, minHeight: 46 }}>
         {active ? (
           <>
             <Txt variant="h2" tabular>
               {fmt(active.value)} {unit}
             </Txt>
-            <Txt variant="caption" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
+            <Txt variant="caption" tone="muted" numberOfLines={1}>
               {valueLabel} · {formatDay(active.date, true)}
-              {active.raw !== undefined && rawLabel ? ` · ${rawLabel} ${fmt(active.raw)}` : ""}
+              {active.raw !== undefined && rawLabel ? ` · ${rawLabel} ${fmt(active.raw)} ${unit}` : ""}
             </Txt>
           </>
         ) : null}

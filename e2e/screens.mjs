@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { APP, exists, launch, restBar, restart, screenshot, scrollTo, shell, sleep, tap, tapAt, waitFor } from "./driver.mjs";
+import { APP, exists, launch, restBar, restart, screenshot, scrollTo, shell, sleep, swipe, tap, tapAt, waitFor } from "./driver.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const WEB = process.env.WEB_REPO || path.join(here, "../../rimon-fit");
@@ -69,6 +69,7 @@ for (const mode of ["light", "dark"]) {
   await waitFor({ text: "Body weight" }, 15000);
   await shot(`05-progress-${mode}`);
   await scrollTo({ text: "Hard sets per muscle" });
+  await swipe("down");
   await shot(`05b-progress-volume-${mode}`);
 
   await tap({ id: "tab-calories" }, { anywhere: true });
