@@ -52,6 +52,12 @@ const SHORT = `${Number(dhaka({ day: "numeric" }))} ${dhaka({ month: "short" })}
 const YEAR = TODAY.slice(0, 4);
 if (WEEKDAY === "Friday") throw new Error("Today is Friday (rest day); the logging steps expect a training day.");
 
+// The run starts today's workout itself, so today must be free in the test database.
+if (Number(q(`select count(*) from sessions where date='${TODAY}'`)) > 0) {
+  if (process.env.E2E_RESET_TODAY !== "1") throw new Error(`${DB} already has a workout on ${TODAY}. Re-run with E2E_RESET_TODAY=1 to delete today's workouts in ${DB} first.`);
+  q(`delete from sessions where date='${TODAY}'`);
+  console.log(`Removed earlier test workouts dated ${TODAY} from ${DB}.`);
+}
 // What the rotation says today should be (same rules as src/shared/rotation.ts).
 const ROT = q("select rotation_start from user_settings limit 1");
 const LAST = q(`select day_type from sessions where status='done' and date >= '${ROT}' order by date desc, finished_at desc limit 1`);
@@ -78,12 +84,6 @@ async function enterPin() {
   await tap({ id: "unlock" }, { anywhere: true });
 }
 
-// The run starts today's workout itself, so today must be free in the test database.
-if (Number(q(`select count(*) from sessions where date='${TODAY}'`)) > 0) {
-  if (process.env.E2E_RESET_TODAY !== "1") throw new Error(`${DB} already has a workout on ${TODAY}. Re-run with E2E_RESET_TODAY=1 to delete today's workouts in ${DB} first.`);
-  q(`delete from sessions where date='${TODAY}'`);
-  console.log(`Removed earlier test workouts dated ${TODAY} from ${DB}.`);
-}
 const before = Number(q("select count(*) from sessions"));
 shell("cmd", "connectivity", "airplane-mode", "disable");
 shell("cmd", "uimode", "night", "no");

@@ -80,6 +80,7 @@ export function Screen({
     void refresh().finally(() => setPulling(false));
   };
   return (
+    <View style={{ flex: 1, backgroundColor: c.background }}>
     <ScrollView
       ref={scrollRef}
       style={{ flex: 1, backgroundColor: c.background }}
@@ -121,6 +122,9 @@ export function Screen({
       ) : null}
       {children}
     </ScrollView>
+      {/* keeps scrolled content from running under the status bar icons */}
+      <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, height: insets.top, backgroundColor: c.background, opacity: 0.94 }} />
+    </View>
   );
 }
 

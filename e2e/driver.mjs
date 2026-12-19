@@ -19,7 +19,9 @@ export function adb(args, opts = {}) {
       return execFileSync(ADB, args, { encoding: opts.binary ? "buffer" : "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
     } catch (err) {
       const msg = String(err?.stderr ?? "") + String(err?.message ?? "");
-      if (attempt >= 4 || !/device offline|no devices|device .* not found|closed/.test(msg)) throw err;
+      // reading the screen or system state is safe to repeat; input only after a dropped link
+      const readOnly = args[0] === "exec-out" || (args[0] === "shell" && ["dumpsys", "wm", "settings", "getprop"].includes(args[1]));
+      if (attempt >= 4 || !(readOnly || /device offline|no devices|device .* not found|closed/.test(msg))) throw err;
       try {
         execFileSync(ADB, ["wait-for-device"], { stdio: "ignore", timeout: 60000 });
       } catch {}
@@ -94,13 +96,14 @@ export async function exists(sel) {
   return find(await dump(), sel).length > 0;
 }
 
-/** Screen area that is not covered by the header or the tab bar. */
+/** Screen area that is not covered by the header or the tab bar (no tab bar: down to the gesture bar). */
 const SAFE_TOP = 330;
-const SAFE_BOTTOM = 2040;
+const safeBottom = (nodes) => (nodes.some((n) => n.id === "tab-index") ? 2040 : 2250);
 
 export async function tap(sel, opts = {}) {
   const node = opts.node ?? (await waitFor(sel, opts.timeout ?? 15000));
-  if (!opts.anywhere && (node.cy > SAFE_BOTTOM || node.cy < SAFE_TOP)) {
+  const bottom = opts.anywhere ? Infinity : safeBottom(await dump());
+  if (!opts.anywhere && (node.cy > bottom || node.cy < SAFE_TOP)) {
     await scrollTo(sel);
     return tap(sel, { ...opts, anywhere: true });
   }
@@ -109,17 +112,19 @@ export async function tap(sel, opts = {}) {
   return node;
 }
 
+/** Swipes along the left page margin, where no control can catch the touch. */
 export async function swipe(dir) {
-  if (dir === "down") shell("input", "swipe", "540", "1750", "540", "1050", "350");
-  else shell("input", "swipe", "540", "900", "540", "1600", "350");
+  if (dir === "down") shell("input", "swipe", "26", "1750", "26", "1050", "350");
+  else shell("input", "swipe", "26", "900", "26", "1600", "350");
   await sleep(500);
 }
 
 /** Scrolls until the element sits in the tappable middle of the screen. */
 export async function scrollTo(sel, max = 14) {
   for (let i = 0; i < max; i++) {
-    const hit = find(await dump(), sel)[0];
-    if (hit && hit.cy >= SAFE_TOP && hit.cy <= SAFE_BOTTOM) return hit;
+    const nodes = await dump();
+    const hit = find(nodes, sel)[0];
+    if (hit && hit.cy >= SAFE_TOP && hit.cy <= safeBottom(nodes)) return hit;
     await swipe(hit && hit.cy < SAFE_TOP ? "up" : "down");
   }
   throw new Error(`could not scroll to ${show(sel)}`);
