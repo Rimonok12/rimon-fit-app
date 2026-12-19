@@ -29,7 +29,18 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: false,
     allowBackup: false,
     permissions: ["android.permission.POST_NOTIFICATIONS", "android.permission.VIBRATE", "android.permission.WAKE_LOCK"],
-    blockedPermissions: ["android.permission.RECORD_AUDIO", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW"],
+    // nothing the app does needs these (no recording, no push, no biometrics, no install referrer)
+    blockedPermissions: [
+      "android.permission.RECORD_AUDIO",
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.WRITE_EXTERNAL_STORAGE",
+      "android.permission.SYSTEM_ALERT_WINDOW",
+      "android.permission.USE_BIOMETRIC",
+      "android.permission.USE_FINGERPRINT",
+      "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+      "com.google.android.c2dm.permission.RECEIVE",
+      "com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE",
+    ],
   },
   plugins: [
     "expo-router",
@@ -44,7 +55,7 @@ const config: ExpoConfig = {
     ],
     "expo-sqlite",
     "expo-secure-store",
-    ["expo-audio", { microphonePermission: false }],
+    ["expo-audio", { microphonePermission: false, recordAudioAndroid: false, enableBackgroundPlayback: false }],
     [
       "expo-notifications",
       { icon: "./assets/icons/adaptive-monochrome.png", color: "#4b6a06", defaultChannel: "rest-timer", sounds: ["./assets/sounds/rest_over.wav"] },
