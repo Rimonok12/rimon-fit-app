@@ -3,7 +3,7 @@
 // scroll and type. No dependencies beyond Node and adb.
 import { execFileSync } from "node:child_process";
 
-export const APP = "site.webchai.rimonfit";
+export const APP = "site.webchai.repup";
 const ADB = process.env.ADB || "adb";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
