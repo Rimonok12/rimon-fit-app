@@ -98,7 +98,8 @@ function BodyScreen() {
     try {
       const webp = await toWebp(asset.uri, asset.width, asset.height);
       const form = new FormData();
-      form.append("file", { uri: webp.uri, name: "photo.webp", type: "image/webp" } as unknown as Blob);
+      // expo-file-system's File is a Blob, which the built-in FormData accepts
+      form.append("file", new File(webp.uri), "photo.webp");
       form.append("date", date);
       form.append("pose", pose);
       form.append("width", String(webp.width));
@@ -108,7 +109,8 @@ function BodyScreen() {
       haptics.success();
       setPhotoStatus("Photo saved");
       void refresh();
-    } catch {
+    } catch (err) {
+      console.warn("photo upload failed", err instanceof Error ? err.message : String(err));
       setPhotoStatus("Photo upload failed. Check your connection.");
     } finally {
       setUploading(false);

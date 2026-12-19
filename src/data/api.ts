@@ -61,7 +61,8 @@ export async function api<T = unknown>(
   let res: Response;
   try {
     res = await fetchWithTimeout(`${API_URL}/api/v1${path}`, { method: init.method ?? (body ? "POST" : "GET"), headers, body }, init.timeoutMs ?? 20000);
-  } catch {
+  } catch (err) {
+    if (init.form) console.warn("upload failed", err instanceof Error ? err.message : String(err));
     return { ok: false, error: "offline", status: 0 };
   }
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
