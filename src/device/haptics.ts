@@ -10,7 +10,7 @@ export const haptics = {
   tap: () => safe(Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)),
   /** set completed, saved */
   success: () => safe(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)),
-  /** wrong PIN */
+  /** wrong code, refused sign-in */
   error: () => safe(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)),
   /** rest over */
   alarm: () => {

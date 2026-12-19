@@ -6,8 +6,8 @@ Rimon Fit for Android is a native client for the same backend as the web app (`r
 
 | Path | What lives there |
 |---|---|
-| `src/shared/` | The web app's pure domain modules, copied unchanged with their unit tests: dates, rotation, templates, plan and swaps, progression, strength (e1RM, records, weekly volume), calories, warm-up ramp and plates, streaks, lockout, the library, and the op schema with `replay`. `npm run shared:diff` compares them with `../rimon-fit/src/domain`. |
-| `src/logic/` | Pure functions on top of the shared modules: the cached snapshot shape (`snapshot.ts`), replaying queued ops over it (`derive.ts`) and the numbers each screen shows (`views.ts`, ported from the web app's server queries). |
+| `src/shared/` | The web app's pure domain modules, copied unchanged with their unit tests: dates, rotation, templates, plan and swaps, progression, strength (e1RM, records, weekly volume), calories, warm-up ramp and plates, streaks, lockout, phone numbers, the library, and the op schema with `replay`. `npm run shared:diff` compares them with `../rimon-fit/src/domain`. |
+| `src/logic/` | Pure functions on top of the shared modules: the cached snapshot shape (`snapshot.ts`), replaying queued ops over it (`derive.ts`), the numbers each screen shows (`views.ts`, ported from the web app's server queries) and the sign-in answers and messages (`sign-in.ts`). |
 | `src/data/` | Everything with I/O: SQLite (`db.ts`), the outbox queue (`outbox.ts`, storage and transport injected so it is unit tested), the API client with the bearer token (`api.ts`) and the app store (`store.ts`). |
 | `src/device/` | Haptics and the rest timer (local notification, chime, persisted end time). |
 | `src/ui/` | Design tokens (`theme.ts`, same values as the web `globals.css`), theme provider, building blocks, controls, charts and the muscle diagram. |
@@ -18,10 +18,10 @@ Rimon Fit for Android is a native client for the same backend as the web app (`r
 
 ## Sign-in
 
-- The PIN pad posts to `POST /api/v1/auth/token`. The server runs the same PIN check, lockout and throttling as the web sign-in and returns `{ token, expiresAt }`.
-- The token is kept in `expo-secure-store` (Android Keystore backed) and sent as `Authorization: Bearer <token>` on every call.
-- Answers: `pin_not_set` (503) shows a screen explaining the PIN is set on the server; `locked` (429) shows the time it unlocks; `wrong_pin` (401) shows the tries left.
-- Any 401 later (token revoked or expired) sends the app back to the PIN pad. Queued changes are kept and sent after the next sign-in.
+- Two steps, no PIN or password. Step 1: the mobile number (a "+88" chip, then `01XXXXXXXXX`), checked on the phone with the shared `normalizePhone` and sent to `POST /api/v1/auth/otp/request`. The server texts a 6-digit code only to numbers that have access (`OWNER_PHONES`). Step 2: six code boxes over one real text field (`autoComplete="sms-otp"`, `textContentType="oneTimeCode"`, `importantForAutofill`), so the keyboard, paste and Android's SMS code suggestion all work; six digits submit to `POST /api/v1/auth/otp/verify` with `client: "native"`, which returns `{ token, expiresAt }`.
+- The token is kept in `expo-secure-store` (Android Keystore backed) and sent as `Authorization: Bearer <token>` on every call. The session lasts 60 days and the server moves it forward on each use, so it only ends after 60 days without opening the app.
+- Answers shown in plain words (`src/logic/sign-in.ts`, unit tested): `no_access` ("This number doesn't have access."), `sms_not_configured` ("SMS sign-in isn't set up yet"), `cooldown` (a code was sent less than a minute ago: the code step opens with the countdown), `rate_limited` and `locked` (with the time left), `wrong_code` (tries left), `code_burned`, `expired`, no connection. The resend link counts down 60 seconds; "Change number" goes back to step 1. The last number used is remembered on the phone (not a secret).
+- Any 401 later (token revoked or expired) sends the app back to sign-in. Queued changes are kept and sent after the next sign-in.
 - Sign out calls `POST /api/v1/auth/logout` with the token (the server deletes it), then clears the cached snapshot, drafts and rest timer from the phone. Unsynced ops stay queued.
 
 ## Offline-first data
@@ -66,6 +66,6 @@ screen ── dispatch(op) ──> outbox (SQLite) ── POST /api/v1/sync ─�
 ## Tests
 
 - `src/shared/*.test.ts`: the web app's domain tests (maths, rotation, progression, lockout, op replay, library).
-- `src/logic/*.test.ts`: snapshot conversion, replay over a snapshot, and the screen views (rotation for today, last performance, records, calories).
+- `src/logic/*.test.ts`: snapshot conversion, replay over a snapshot, the screen views (rotation for today, last performance, records, calories) and the sign-in answers and messages.
 - `src/data/outbox.test.ts`: order, batching, backoff, reconnect, 401 pause and resume, refused ops, resend after a lost response, one flush at a time.
 - `e2e/`: the emulator test against the local backend, with Postgres checks (see the README).

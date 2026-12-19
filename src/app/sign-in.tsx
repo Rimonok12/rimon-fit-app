@@ -1,30 +1,59 @@
-/** PIN pad. The PIN itself lives only on the server (APP_PIN). */
-import { ArrowRight, Delete, LockKeyhole, ServerCrash, WifiOff } from "lucide-react-native";
-import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
+/**
+ * Sign-in: mobile number, then the 6-digit code from the SMS. No PIN or
+ * password; the server texts the code (only to numbers that have access)
+ * and returns a session token, kept in secure storage.
+ */
+import { ArrowLeft, ArrowRight, CircleCheck, LockKeyhole, MessageSquareOff, PhoneOff, ServerCrash, WifiOff, type LucideIcon } from "lucide-react-native";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Keyboard, ScrollView, Text, TextInput, View, type ScrollViewInstance, type TextInputInstance } from "react-native";
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { kvGetSync, kvSetSync } from "@/data/db";
+import { requestCode, useApp, verifyCode } from "@/data/store";
 import { haptics } from "@/device/haptics";
-import { signIn, useApp } from "@/data/store";
+import { BAD_NUMBER, clock, formatWait, noteFor, type SignInNote } from "@/logic/sign-in";
+import { cleanPhoneInput, formatPhone, normalizePhone } from "@/shared/phone";
 import { AppMark } from "@/ui/graphics";
-import { Appear, Button, Card, Press, Txt } from "@/ui/kit";
+import { Appear, Button, Press, Txt } from "@/ui/kit";
 import { ThemeToggle } from "@/ui/screen";
 import { FONT, RADIUS } from "@/ui/theme";
 import { useTheme } from "@/ui/theme-context";
 
-type State =
-  | { kind: "idle" }
-  | { kind: "busy" }
-  | { kind: "wrong"; triesLeft: number }
-  | { kind: "locked"; until: number }
-  | { kind: "pin_not_set" }
-  | { kind: "error"; message: string; offline: boolean };
+const DIGITS = 6;
+const LAST_PHONE = "last_phone";
 
-const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+type Step = "phone" | "code";
 
-function clock(ms: number) {
-  const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+const ICONS: Record<NonNullable<SignInNote["kind"]>, LucideIcon> = {
+  phone: PhoneOff,
+  lock: LockKeyhole,
+  sms: MessageSquareOff,
+  offline: WifiOff,
+  alert: ServerCrash,
+  done: CircleCheck,
+};
+
+/** The number used last time (not a secret), shown as 01XXXXXXXXX. */
+function readLastPhone(): string {
+  try {
+    const p = kvGetSync<string>(LAST_PHONE);
+    return typeof p === "string" && p.startsWith("88") ? p.slice(2) : "";
+  } catch {
+    return "";
+  }
+}
+
+/** The next step slides in from the side it comes from. */
+function Slide({ from, children }: { from: "right" | "left" | null; children: ReactNode }) {
+  const reduced = useReducedMotion();
+  const animate = from !== null && !reduced;
+  const p = useSharedValue(animate ? 0 : 1);
+  useEffect(() => {
+    if (animate) p.set(withTiming(1, { duration: 420, easing: Easing.bezier(0.22, 1, 0.36, 1) }));
+  }, [animate, p]);
+  const dx = from === "left" ? -36 : 36;
+  const a = useAnimatedStyle(() => ({ opacity: p.get(), transform: [{ translateX: (1 - p.get()) * dx }] }));
+  return <Animated.View style={a}>{children}</Animated.View>;
 }
 
 export default function SignIn() {
@@ -32,191 +61,387 @@ export default function SignIn() {
   const insets = useSafeAreaInsets();
   const expired = useApp((s) => s.authExpired);
   const pending = useApp((s) => s.sync.pending);
-  const [pin, setPin] = useState("");
-  const [state, setState] = useState<State>({ kind: "idle" });
-  const [now, setNow] = useState(() => Date.now());
+
+  const [step, setStep] = useState<Step>("phone");
+  const [from, setFrom] = useState<"right" | "left" | null>(null);
+  const [typed, setTyped] = useState(readLastPhone);
+  const [phone, setPhone] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState<"send" | "verify" | null>(null);
+  const [note, setNote] = useState<SignInNote | null>(null);
+  const [resendAt, setResendAt] = useState(0);
+  const [now, setNow] = useState(0);
+  const [focused, setFocused] = useState<"phone" | "code" | null>(null);
+  const phoneRef = useRef<TextInputInstance>(null);
+  const codeRef = useRef<TextInputInstance>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const [keyboard, setKeyboard] = useState(0);
   const shake = useSharedValue(0);
   const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.get() }] }));
 
-  const locked = state.kind === "locked" && state.until > now;
-  const disabled = state.kind === "busy" || locked || state.kind === "pin_not_set";
+  const waitSec = Math.max(0, Math.ceil((resendAt - now) / 1000));
 
   useEffect(() => {
-    if (state.kind !== "locked") return;
-    const t = setInterval(() => setNow(Date.now()), 5000);
+    if (!resendAt) return;
+    const t = setInterval(() => {
+      const n = Date.now();
+      setNow(n);
+      if (n >= resendAt) clearInterval(t);
+    }, 1000);
     return () => clearInterval(t);
-  }, [state.kind]);
+  }, [resendAt]);
 
-  const press = (d: string) => {
-    if (disabled || pin.length >= 12) return;
-    haptics.tick();
-    setPin((p) => p + d);
-    if (state.kind === "wrong" || state.kind === "error") setState({ kind: "idle" });
+  // Edge-to-edge Android does not resize the window for the keyboard: make room
+  // under the form and scroll it up, so the button and resend link stay visible.
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", (e) => setKeyboard(e.endCoordinates.height));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboard(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (keyboard === 0) return;
+    const t = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120);
+    return () => clearTimeout(t);
+  }, [keyboard, step]);
+
+  useEffect(() => {
+    if (step !== "code") return;
+    const t = setTimeout(() => codeRef.current?.focus(), 260);
+    return () => clearTimeout(t);
+  }, [step]);
+
+  const fail = useCallback(
+    (n: SignInNote) => {
+      setNote(n);
+      haptics.error();
+      shake.set(withSequence(withTiming(-10, { duration: 50 }), withTiming(10, { duration: 70 }), withTiming(-7, { duration: 60 }), withTiming(5, { duration: 50 }), withTiming(0, { duration: 40 })));
+    },
+    [shake],
+  );
+
+  const startTimer = (sec: number) => {
+    const n = Date.now();
+    setNow(n);
+    setResendAt(n + sec * 1000);
   };
 
-  const submit = async () => {
-    if (disabled || pin.length === 0) return;
-    setState({ kind: "busy" });
-    const r = await signIn(pin);
+  const go = (next: Step) => {
+    setFrom(next === "code" ? "right" : "left");
+    setStep(next);
+  };
+
+  const send = async (target: string, resend: boolean) => {
+    setBusy("send");
+    setNote(null);
+    const r = await requestCode(target);
+    setBusy(null);
+    if (r.ok) {
+      haptics.tap();
+      try {
+        kvSetSync(LAST_PHONE, target);
+      } catch {}
+      setPhone(target);
+      setCode("");
+      startTimer(r.resendIn);
+      if (resend) setNote({ tone: "ok", text: "A new code is on its way.", kind: "done" });
+      else go("code");
+      return;
+    }
+    if (r.reason === "cooldown") {
+      // a code went to this number less than a minute ago and still works
+      setPhone(target);
+      startTimer(r.retryAfter);
+      setNote(noteFor(r));
+      if (!resend) go("code");
+      return;
+    }
+    if (resend && (r.reason === "rate_limited" || r.reason === "locked")) startTimer(r.retryAfter);
+    fail(noteFor(r));
+  };
+
+  const check = async (value: string) => {
+    if (!phone || value.length !== DIGITS || busy) return;
+    setBusy("verify");
+    setNote(null);
+    const r = await verifyCode(phone, value);
     if (r.ok) {
       haptics.success();
       return;
     }
-    setPin("");
-    if (r.reason === "pin_not_set") {
-      setState({ kind: "pin_not_set" });
-      return;
-    }
-    haptics.error();
-    shake.set(withSequence(withTiming(-10, { duration: 50 }), withTiming(10, { duration: 70 }), withTiming(-7, { duration: 60 }), withTiming(5, { duration: 50 }), withTiming(0, { duration: 40 })));
-    if (r.reason === "locked") {
-      setNow(Date.now());
-      setState({ kind: "locked", until: Date.parse(r.until) });
-    } else if (r.reason === "wrong_pin") setState({ kind: "wrong", triesLeft: r.triesLeft });
-    else if (r.reason === "offline") setState({ kind: "error", message: "No connection. Check your internet and try again.", offline: true });
-    else setState({ kind: "error", message: "Could not sign in. Try again.", offline: false });
+    setBusy(null);
+    setCode("");
+    fail(noteFor(r));
+    setTimeout(() => codeRef.current?.focus(), 80);
   };
 
-  if (state.kind === "pin_not_set") {
-    return (
-      <View style={{ flex: 1, backgroundColor: c.background, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20, paddingHorizontal: 22 }}>
+  const submitPhone = () => {
+    const p = normalizePhone(typed);
+    if (!p) return fail(BAD_NUMBER);
+    void send(p, false);
+  };
+
+  const onCode = (raw: string) => {
+    const digits = raw.replace(/\D/g, "").slice(0, DIGITS);
+    setCode(digits);
+    if (note?.tone === "danger") setNote(null);
+    if (digits.length === DIGITS) void check(digits);
+  };
+
+  const shown: SignInNote | null =
+    note ??
+    (step === "phone" && expired
+      ? { tone: "info", text: `You were signed out. Sign in again${pending > 0 ? `; ${pending} saved ${pending === 1 ? "change" : "changes"} will sync after that` : ""}.`, kind: null }
+      : null);
+  const toneColor = shown?.tone === "danger" ? c.danger : shown?.tone === "warn" ? c.warn : shown?.tone === "ok" ? c.ink : c.mutedForeground;
+  const NoteIcon = shown?.kind ? ICONS[shown.kind] : null;
+  const noteView = (
+    <View style={{ minHeight: 52, paddingTop: 10, paddingBottom: 10, flexDirection: "row", justifyContent: "center", alignItems: "flex-start", gap: 6 }} accessibilityLiveRegion="polite">
+      {NoteIcon ? <NoteIcon size={16} color={toneColor} strokeWidth={2.4} style={{ marginTop: 2 }} /> : null}
+      <Text
+        testID="sign-in-message"
+        style={{ fontFamily: shown && shown.tone !== "info" ? FONT.semibold : FONT.medium, fontSize: 14.5, lineHeight: 20, color: toneColor, textAlign: "center", flexShrink: 1 }}
+      >
+        {shown?.text ?? ""}
+      </Text>
+    </View>
+  );
+
+  const ring = (color: string) => ({ borderColor: color, boxShadow: `0px 0px 0px 3px ${color}40` });
+  const errored = note?.tone === "danger";
+  const cardShadow = dark ? null : { boxShadow: "0px 1px 2px rgba(20,22,15,0.04), 0px 6px 20px -12px rgba(20,22,15,0.16)" };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: c.background }}>
+      <ScrollView
+        ref={scrollRef}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        onContentSizeChange={() => {
+          if (keyboard > 0) scrollRef.current?.scrollToEnd({ animated: true });
+        }}
+        contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 12, paddingBottom: keyboard > 0 ? keyboard + 20 : insets.bottom + 20, paddingHorizontal: 24 }}
+      >
         <View style={{ alignItems: "flex-end" }}>
           <ThemeToggle />
         </View>
-        <View style={{ flex: 1, justifyContent: "center" }}>
-          <Appear duration={420}>
-            <Card style={{ padding: 24 }}>
-              <View style={{ width: 56, height: 56, borderRadius: 18, backgroundColor: c.warnSoft, alignItems: "center", justifyContent: "center" }}>
-                <LockKeyhole size={26} color={c.warn} strokeWidth={2.3} />
-              </View>
-              <Txt variant="title" style={{ marginTop: 18 }} testID="pin-not-set">
-                PIN not set yet
+        <View style={{ alignItems: "center", marginTop: 22 }}>
+          <Appear from="zoom" duration={420}>
+            {/* a smaller header on the code step leaves room for the keyboard */}
+            <AppMark size={step === "code" ? 54 : 68} />
+          </Appear>
+          <Appear delay={70} duration={420} style={{ alignItems: "center" }}>
+            <Txt variant={step === "code" ? "title" : "display"} style={{ marginTop: step === "code" ? 12 : 18 }} accessibilityRole="header">
+              Rimon Fit
+            </Txt>
+            {step === "phone" ? (
+              <Txt tone="muted" style={{ marginTop: 4, textAlign: "center" }}>
+                Sign in with your mobile number.
               </Txt>
-              <Txt tone="muted" style={{ marginTop: 8 }}>
-                Your PIN is set on the server, not in this app. Once the owner adds it there (APP_PIN on Vercel) and redeploys, come back here and sign in with it.
-              </Txt>
-              <Txt variant="small" tone="muted" style={{ marginTop: 10 }}>
-                Nothing on this phone needs to change.
-              </Txt>
-              <Button label="Try again" iconRight={ArrowRight} size="lg" style={{ marginTop: 22 }} onPress={() => setState({ kind: "idle" })} />
-            </Card>
+            ) : null}
           </Appear>
         </View>
-      </View>
-    );
-  }
 
-  const message =
-    state.kind === "wrong"
-      ? state.triesLeft > 0
-        ? `Wrong PIN. ${state.triesLeft} ${state.triesLeft === 1 ? "try" : "tries"} left before a pause.`
-        : "Wrong PIN."
-      : locked && state.kind === "locked"
-        ? `Too many tries. Try again at ${clock(state.until)} (in ${Math.max(1, Math.ceil((state.until - now) / 60000))} min).`
-        : state.kind === "error"
-          ? state.message
-          : expired
-            ? `You were signed out. Sign in again${pending > 0 ? `; ${pending} saved ${pending === 1 ? "change" : "changes"} will sync after that` : ""}.`
-            : "Enter your PIN to open your training log.";
-  const alert = state.kind === "wrong" || locked || state.kind === "error";
-  const MsgIcon = locked ? LockKeyhole : state.kind === "error" ? (state.offline ? WifiOff : ServerCrash) : null;
-  const dots = Math.max(4, pin.length);
+        {step === "phone" ? (
+          <Slide key="phone" from={from === "left" ? "left" : null}>
+            <Appear delay={from ? 0 : 140} duration={from ? 1 : 420} style={{ marginTop: 32 }}>
+              <Txt variant="smallStrong" style={{ marginBottom: 8 }} nativeID="phone-label">
+                Mobile number
+              </Txt>
+              <Animated.View style={shakeStyle}>
+                <Press
+                  onPress={() => phoneRef.current?.focus()}
+                  accessible={false}
+                  scaleTo={1}
+                  style={[
+                    {
+                      height: 66,
+                      borderRadius: RADIUS.xl,
+                      borderWidth: 1.5,
+                      borderColor: c.input,
+                      backgroundColor: c.card,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      paddingHorizontal: 9,
+                      gap: 6,
+                    },
+                    cardShadow,
+                    errored ? { borderColor: c.danger } : focused === "phone" ? ring(c.ring) : null,
+                  ]}
+                >
+                  <View style={{ height: 46, paddingHorizontal: 13, borderRadius: 14, backgroundColor: c.muted, alignItems: "center", justifyContent: "center" }} importantForAccessibility="no-hide-descendants">
+                    <Text style={{ fontFamily: FONT.bold, fontSize: 16.5, color: c.foreground, fontVariant: ["tabular-nums"] }}>+88</Text>
+                  </View>
+                  <TextInput
+                    ref={phoneRef}
+                    testID="phone-input"
+                    accessibilityLabel="Mobile number"
+                    accessibilityHint="Country code +88 is already added"
+                    value={typed}
+                    onChangeText={(v) => {
+                      setTyped(cleanPhoneInput(v));
+                      if (note) setNote(null);
+                    }}
+                    onFocus={() => setFocused("phone")}
+                    onBlur={() => setFocused(null)}
+                    onSubmitEditing={submitPhone}
+                    editable={busy === null}
+                    keyboardType="phone-pad"
+                    autoComplete="tel"
+                    textContentType="telephoneNumber"
+                    importantForAutofill="yes"
+                    returnKeyType="go"
+                    maxLength={14}
+                    placeholder="01XXXXXXXXX"
+                    placeholderTextColor={c.mutedForeground}
+                    selectionColor={c.ink}
+                    cursorColor={c.ink}
+                    style={{ flex: 1, height: "100%", paddingHorizontal: 6, fontFamily: FONT.semibold, fontSize: 21, letterSpacing: 0.6, color: c.foreground, fontVariant: ["tabular-nums"] }}
+                  />
+                </Press>
+              </Animated.View>
+              {noteView}
+              <Button
+                label={busy === "send" ? "Sending code" : "Continue"}
+                iconRight={busy === "send" ? undefined : ArrowRight}
+                busy={busy === "send"}
+                disabled={busy !== null}
+                size="lg"
+                onPress={submitPhone}
+                testID="phone-continue"
+              />
+              <Txt variant="caption" tone="muted" style={{ textAlign: "center", marginTop: 16, fontFamily: FONT.medium }}>
+                We&apos;ll text you a 6-digit code to sign in.
+              </Txt>
+            </Appear>
+          </Slide>
+        ) : (
+          <Slide key="code" from="right">
+            <View style={{ marginTop: 20, alignItems: "center" }}>
+              <Txt variant="h2" accessibilityRole="header" testID="code-step">
+                Enter the code
+              </Txt>
+              <Txt tone="muted" style={{ marginTop: 4, textAlign: "center" }}>
+                Sent to <Text style={{ fontFamily: FONT.bold, color: c.foreground, fontVariant: ["tabular-nums"] }}>{phone ? formatPhone(phone) : ""}</Text>
+              </Txt>
+              <Press
+                haptic="tick"
+                accessibilityRole="button"
+                accessibilityLabel="Change number"
+                testID="change-number"
+                onPress={() => {
+                  setNote(null);
+                  setCode("");
+                  go("phone");
+                }}
+                style={{ marginTop: 12, height: 44, paddingHorizontal: 16, borderRadius: RADIUS.pill, backgroundColor: c.muted, flexDirection: "row", alignItems: "center", gap: 6 }}
+              >
+                <ArrowLeft size={16} color={c.foreground} strokeWidth={2.4} />
+                <Text style={{ fontFamily: FONT.semibold, fontSize: 14.5, color: c.foreground }}>Change number</Text>
+              </Press>
+            </View>
 
-  return (
-    <View style={{ flex: 1, backgroundColor: c.background, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16, paddingHorizontal: 24 }}>
-      <View style={{ alignItems: "flex-end" }}>
-        <ThemeToggle />
-      </View>
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-        <Appear from="zoom" duration={420}>
-          <AppMark size={76} />
-        </Appear>
-        <Appear delay={80} duration={420} style={{ alignItems: "center" }}>
-          <Txt variant="display" style={{ marginTop: 18 }} accessibilityRole="header">
-            Rimon Fit
-          </Txt>
-        </Appear>
-        <Animated.View style={[{ flexDirection: "row", gap: 12, marginTop: 22, height: 18, alignItems: "center" }, shakeStyle]} accessible accessibilityLabel={`${pin.length} digits entered`}>
-          {Array.from({ length: dots }, (_, i) => (
-            <View
-              key={i}
-              style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: i < pin.length ? c.foreground : "transparent", borderWidth: 2, borderColor: i < pin.length ? c.foreground : c.input }}
+            <Animated.View style={[{ marginTop: 24 }, shakeStyle]}>
+              <View style={{ flexDirection: "row", gap: 8 }} importantForAccessibility="no-hide-descendants">
+                {Array.from({ length: DIGITS }, (_, i) => {
+                  const ch = code[i];
+                  const active = focused === "code" && busy !== "verify" && i === Math.min(code.length, DIGITS - 1) && code.length < DIGITS;
+                  return (
+                    <View
+                      key={i}
+                      style={[
+                        {
+                          flex: 1,
+                          height: 62,
+                          borderRadius: 15,
+                          borderWidth: 1.5,
+                          borderColor: ch ? (dark ? "rgba(240,242,234,0.32)" : "rgba(20,22,15,0.28)") : c.input,
+                          backgroundColor: c.card,
+                          alignItems: "center",
+                          justifyContent: "center",
+                        },
+                        cardShadow,
+                        errored ? (active ? ring(c.danger) : { borderColor: dark ? "rgba(255,123,114,0.55)" : "rgba(196,52,47,0.5)" }) : active ? ring(c.ring) : null,
+                      ]}
+                    >
+                      {ch ? (
+                        <Appear key={`${i}${ch}`} from="zoom" duration={200}>
+                          <Text style={{ fontFamily: FONT.bold, fontSize: 26, color: c.foreground, fontVariant: ["tabular-nums"] }}>{ch}</Text>
+                        </Appear>
+                      ) : active ? (
+                        <View style={{ width: 2, height: 26, borderRadius: 1, backgroundColor: c.foreground }} />
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+              {/* one real field over the six boxes: keyboard, paste and SMS autofill all land here */}
+              <TextInput
+                ref={codeRef}
+                testID="otp-input"
+                accessibilityLabel="6-digit code"
+                value={code}
+                onChangeText={onCode}
+                onFocus={() => setFocused("code")}
+                onBlur={() => setFocused(null)}
+                editable={busy !== "verify"}
+                keyboardType="number-pad"
+                autoComplete="sms-otp"
+                textContentType="oneTimeCode"
+                importantForAutofill="yes"
+                maxLength={DIGITS}
+                caretHidden
+                autoCorrect={false}
+                spellCheck={false}
+                underlineColorAndroid="transparent"
+                selectionColor="transparent"
+                // nearly invisible, not invisible: it still takes taps, paste and SMS autofill.
+                // Its own text is painted in the box colour (Android ignores a transparent text colour).
+                style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, color: c.card, backgroundColor: "transparent", fontSize: 1, opacity: 0.02 }}
+              />
+            </Animated.View>
+
+            {noteView}
+
+            <Button
+              label={busy === "verify" ? "Checking" : "Sign in"}
+              busy={busy === "verify"}
+              disabled={busy !== null || code.length !== DIGITS}
+              variant={code.length === DIGITS || busy === "verify" ? "primary" : "secondary"}
+              size="lg"
+              onPress={() => void check(code)}
+              testID="verify-code"
             />
-          ))}
-        </Animated.View>
-        <View style={{ minHeight: 48, marginTop: 14, paddingHorizontal: 8, flexDirection: "row", alignItems: "flex-start", gap: 6 }} accessibilityLiveRegion="polite">
-          {MsgIcon ? <MsgIcon size={16} color={c.danger} strokeWidth={2.4} style={{ marginTop: 2 }} /> : null}
-          <Text
-            key={message}
-            testID="sign-in-message"
-            style={{ fontFamily: alert ? FONT.semibold : FONT.medium, fontSize: 14.5, lineHeight: 20, color: alert ? c.danger : c.mutedForeground, textAlign: "center", flexShrink: 1 }}
-          >
-            {message}
-          </Text>
-        </View>
-      </View>
 
-      <View accessibilityLabel="Keypad" style={{ gap: 12 }}>
-        {[0, 1, 2].map((row) => (
-          <View key={row} style={{ flexDirection: "row", gap: 12 }}>
-            {KEYS.slice(row * 3, row * 3 + 3).map((k) => (
-              <Key key={k} label={k} onPress={() => press(k)} disabled={disabled} />
-            ))}
-          </View>
-        ))}
-        <View style={{ flexDirection: "row", gap: 12 }}>
-          <Press
-            onPress={() => {
-              haptics.tick();
-              setPin((p) => p.slice(0, -1));
-            }}
-            disabled={disabled || pin.length === 0}
-            accessibilityRole="button"
-            accessibilityLabel="Delete last digit"
-            style={{ flex: 1, height: 70, borderRadius: RADIUS.xxl, alignItems: "center", justifyContent: "center" }}
-          >
-            <Delete size={27} color={c.mutedForeground} strokeWidth={2.1} />
-          </Press>
-          <Key label="0" onPress={() => press("0")} disabled={disabled} />
-          <Press
-            onPress={() => void submit()}
-            disabled={disabled || pin.length === 0}
-            accessibilityRole="button"
-            accessibilityLabel="Unlock"
-            testID="unlock"
-            style={{ flex: 1, height: 70, borderRadius: RADIUS.xxl, backgroundColor: c.primary, alignItems: "center", justifyContent: "center", boxShadow: dark ? undefined : "0px 10px 24px -14px rgba(75,106,6,0.7)" }}
-          >
-            <ArrowRight size={28} color={c.primaryForeground} strokeWidth={2.6} />
-          </Press>
-        </View>
-      </View>
+            <View style={{ marginTop: 10, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 2 }}>
+              <Txt variant="small" tone="muted">
+                Didn&apos;t get it?
+              </Txt>
+              <Press
+                accessibilityRole="button"
+                accessibilityState={{ disabled: waitSec > 0 || busy !== null }}
+                testID="resend-code"
+                onPress={() => {
+                  // not `disabled`: that would fade the countdown below a readable contrast
+                  if (waitSec > 0 || busy !== null || !phone) return;
+                  haptics.tick();
+                  void send(phone, true);
+                }}
+                style={{ height: 44, paddingHorizontal: 10, justifyContent: "center" }}
+              >
+                <Text style={{ fontFamily: waitSec > 0 ? FONT.semibold : FONT.bold, fontSize: 14.5, color: waitSec > 0 ? c.mutedForeground : c.ink, fontVariant: ["tabular-nums"] }}>
+                  {waitSec > 0 ? `Resend in ${waitSec <= 90 ? clock(waitSec) : formatWait(waitSec)}` : busy === "send" ? "Sending" : "Resend code"}
+                </Text>
+              </Press>
+            </View>
+          </Slide>
+        )}
+      </ScrollView>
+      {/* keeps scrolled content from running under the status bar icons (same as the other screens) */}
+      <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, height: insets.top, backgroundColor: c.background, opacity: 0.94 }} />
     </View>
-  );
-}
-
-function Key({ label, onPress, disabled }: { label: string; onPress: () => void; disabled: boolean }) {
-  const { c, dark } = useTheme();
-  return (
-    <Press
-      onPress={onPress}
-      disabled={disabled}
-      scaleTo={0.93}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      testID={`key-${label}`}
-      style={{
-        flex: 1,
-        height: 70,
-        borderRadius: RADIUS.xxl,
-        backgroundColor: c.card,
-        alignItems: "center",
-        justifyContent: "center",
-        borderWidth: dark ? 1 : 0,
-        borderColor: c.border,
-        boxShadow: dark ? undefined : "0px 1px 2px rgba(20,22,15,0.05), 0px 8px 20px -14px rgba(20,22,15,0.18)",
-      }}
-    >
-      <Text style={{ fontFamily: FONT.semibold, fontSize: 27, color: c.foreground, fontVariant: ["tabular-nums"] }}>{label}</Text>
-    </Press>
   );
 }

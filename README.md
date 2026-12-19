@@ -4,7 +4,7 @@ The phone app for Rimon Fit, a private gym training log. It talks to the same ba
 
 ## What it does
 
-- **Sign in** with the PIN pad. The PIN lives only on the server; the app keeps a session token in the Android keystore.
+- **Sign in** with your mobile number and the 6-digit code the server texts to it (Android can fill the code from the SMS). No PIN or password. The app keeps a session token in the Android keystore; you stay signed in for 60 days and each use renews it.
 - **Today:** the next workout of the rotation (Day 1 Back + Biceps, Day 2 Chest + Triceps, Day 3 Shoulders + Legs; Friday is rest; a missed day brings the same workout back), A/B templates, the week strip, "Change" to pick any of the six workouts, and "Past date" to log an earlier day.
 - **Logger:** kg and reps steppers with last session's numbers under each, a tick to finish a set, warm-up ramp, set types, optional RPE, supersets, swap, plate calculator, notes and machine settings, pain flag, the progression hint ("Stay at 60 kg and beat last time's reps" / "go up to 62.5 kg"), and a finish summary (duration, sets, volume, records).
 - **Rest timer** with vibration, a chime, the screen kept on, and a notification when the rest ends while the phone is locked or the app is in the background.
@@ -25,7 +25,7 @@ No analytics, no crash reporting, no cloud builds. The only server the app talks
 
 ## Shared rules with the web app
 
-`src/shared/` is a copy of `rimon-fit/src/domain` (with its tests) taken from web commit `1009db7` (the domain folder last changed in `93ca471`). Do not edit these files here; change them in the web repo first, copy them over and check with:
+`src/shared/` is a copy of `rimon-fit/src/domain` (with its tests) taken from web commit `91eedc0` (phone numbers and the sign-in lockout rules were added there). Do not edit these files here; change them in the web repo first, copy them over and check with:
 
 ```bash
 npm run shared:diff   # expects ../rimon-fit next to this folder
@@ -37,7 +37,7 @@ npm run shared:diff   # expects ../rimon-fit next to this folder
 npm ci
 npm run typecheck
 npm run lint
-npm test            # shared domain maths, op replay, screen views, outbox queue and retry
+npm test            # shared domain maths, phone numbers, op replay, screen views, sign-in answers, outbox queue and retry
 npx expo-doctor
 ```
 
@@ -64,7 +64,7 @@ Build settings come from `app.config.ts` and `plugins/with-android-build.js`: ar
 
 ## Test on the emulator
 
-1. In `../rimon-fit`: `npm run dev` (port 3140, local database `rimon_fit_dev`, local test PIN in its `.env.local`).
+1. In `../rimon-fit`: `npm run dev` (port 3140, local database `rimon_fit_dev`, a test number in `OWNER_PHONES` and `SMS_DRIVER=log` in its `.env.local`). The local server never sends an SMS: it writes each code to `../rimon-fit/.data/dev-sms.log`.
 2. Build a test APK that talks to the Mac from the emulator (this one allows plain HTTP):
 
    ```bash
@@ -73,15 +73,17 @@ Build settings come from `app.config.ts` and `plugins/with-android-build.js`: ar
    adb install -r android/app/build/outputs/apk/release/app-release.apk
    ```
 
-3. Run the end-to-end test: `E2E_RESET_TODAY=1 node e2e/run.mjs` (needs `adb`, `psql` and one running emulator; `E2E_RESET_TODAY=1` first deletes workouts dated today from the local test database, because the run starts today's workout itself). It reads the PIN from the web repo's `.env.local` without printing it, drives the app with adb and uiautomator (`e2e/driver.mjs`) and checks Postgres between steps: a wrong then the right PIN, today's workout, 3 sets surviving a forced restart, 2 sets logged in airplane mode and synced exactly once after reconnecting, the rest notification while the app is in the background, a swap and finish with History and Records updated, weigh-in and calories, a custom exercise, and sign out.
+3. Run the end-to-end test: `E2E_RESET_TODAY=1 node e2e/run.mjs` (needs `adb`, `psql` and one running emulator; `E2E_RESET_TODAY=1` first deletes workouts dated today from the local test database, because the run starts today's workout itself). It reads the test number from the web repo's `.env.local` and each code from the local SMS log, drives the app with adb and uiautomator (`e2e/driver.mjs`) and checks Postgres between steps: a number without access refused with no SMS, a wrong code with the tries left, the right code signing in, the session surviving a force-stop and relaunch, today's workout, 3 sets surviving a forced restart, 2 sets logged in airplane mode and synced exactly once after reconnecting, the rest notification while the app is in the background, a swap and finish with History and Records updated, weigh-in and calories, a custom exercise, and sign out (token revoked on the server).
+
+   Screenshots: `node e2e/screens.mjs <folder>` (or `SHOTS=sign-in` for just the phone and code steps).
 
    Maestro was tried first, but on this Mac its driver kept dropping the emulator's adb connection on the workout screen, so the test uses plain adb.
 
 ## Install on your phone
 
-1. Open the private GitHub release `android-v0.1.0` of `Rimonok12/rimon-fit` on the phone (signed in to GitHub) and download `rimon-fit-0.1.0.apk`.
-2. Open the file. Android asks to allow installs from your browser or Files app: allow it for that app, then tap Install.
-3. Open Rimon Fit and sign in with your PIN. If it says "PIN not set yet", set `APP_PIN` on Vercel and redeploy the web app first.
+1. Open the private GitHub release `android-v0.2.0` of `Rimonok12/rimon-fit` on the phone (signed in to GitHub) and download `rimon-fit-0.2.0.apk`.
+2. Open the file. Android asks to allow installs from your browser or Files app: allow it for that app, then tap Install (or Update, over 0.1.0: it is signed with the same key, so nothing has to be removed first).
+3. Open Rimon Fit, type your mobile number, tap Continue and enter the 6-digit code from the SMS. If it says "SMS sign-in isn't set up yet", the BulkSMSBD key still has to be added on Vercel (then redeploy the web app).
 
 ## Configuration
 
@@ -89,4 +91,4 @@ Build settings come from `app.config.ts` and `plugins/with-android-build.js`: ar
 |---|---|
 | `EXPO_PUBLIC_API_URL` | API base URL baked into the build. Default `https://rimon.webchai.site`. |
 
-There are no secrets in this repo. The PIN is only on the server and the session token only in the phone's secure storage.
+There are no secrets in this repo. The SMS service key is only on the server and the session token only in the phone's secure storage.

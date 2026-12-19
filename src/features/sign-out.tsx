@@ -19,7 +19,7 @@ export function SignOutButton() {
         description={
           pending > 0
             ? `${pending} ${pending === 1 ? "change has" : "changes have"} not synced yet. They stay on this phone and sync after you sign in again.`
-            : "Your data stays safe on the server. Sign in again with your PIN."
+            : "Your data stays safe on the server. Sign in again with your mobile number and an SMS code."
         }
         confirm="Sign out"
         onConfirm={() => {

@@ -4,8 +4,10 @@
 // (EXPO_PUBLIC_API_URL=http://10.0.2.2:3140), `npm run dev` in the web repo
 // (../rimon-fit) on its local database rimon_fit_dev, and psql.
 //
-// The PIN is read from the web repo's gitignored .env.local and only typed on
-// the keypad. It is never printed or stored.
+// Sign-in uses the test number in OWNER_PHONES from the web repo's
+// gitignored .env.local. The local server never sends an SMS: its log
+// driver appends each message to ../rimon-fit/.data/dev-sms.log, where this
+// script reads the code.
 //
 //   node e2e/run.mjs
 import { execFileSync } from "node:child_process";
@@ -19,11 +21,17 @@ const WEB = process.env.WEB_REPO || path.join(here, "../../rimon-fit");
 const DB = process.env.E2E_DB || "rimon_fit_dev";
 const OUT = process.env.E2E_OUT || path.join(here, "../.e2e-output");
 const PSQL = process.env.PSQL || "psql";
+const SMS_LOG = process.env.DEV_SMS_LOG || path.join(WEB, ".data/dev-sms.log");
 fs.mkdirSync(OUT, { recursive: true });
 
 const env = fs.readFileSync(path.join(WEB, ".env.local"), "utf8");
-const PIN = /^APP_PIN=(.*)$/m.exec(env)?.[1]?.trim().replace(/^["']|["']$/g, "");
-if (!PIN) throw new Error("No APP_PIN in the web repo's .env.local");
+const OWNER = /^OWNER_PHONES=(.*)$/m.exec(env)?.[1]?.trim().replace(/^["']|["']$/g, "").split(",")[0]?.trim();
+if (!OWNER || !/^8801[3-9]\d{8}$/.test(OWNER)) throw new Error("Put a test number (8801XXXXXXXXX) in OWNER_PHONES in the web repo's .env.local");
+const STRANGER = OWNER.endsWith("999") ? "8801799000998" : "8801799000999";
+const local = (p) => `0${p.slice(3)}`;
+
+/** SMS lines the local log driver wrote for this number. */
+const smsTo = (phone) => (fs.existsSync(SMS_LOG) ? fs.readFileSync(SMS_LOG, "utf8").split("\n").filter((l) => l.includes(` to ${phone}: `)) : []);
 
 const q = (sql) => execFileSync(PSQL, ["-d", DB, "-Atc", sql], { encoding: "utf8" }).trim();
 const results = [];
@@ -79,28 +87,117 @@ const setCount = () => {
 };
 const todo = (ex, i = 0) => ({ id: `todo-${ex}-${i}-check` });
 
-async function enterPin() {
-  for (const d of PIN) await tap({ id: `key-${d}` }, { after: 150, anywhere: true });
-  await tap({ id: "unlock" }, { anywhere: true });
+/** Waits for the next SMS to this number in the local log and returns its code. */
+async function codeFor(phone, before) {
+  let code = "";
+  const ok = await until(() => {
+    const lines = smsTo(phone);
+    if (lines.length <= before) return false;
+    code = /login code: (\d{6})\./.exec(lines.at(-1))?.[1] ?? "";
+    return !!code;
+  }, 20000);
+  if (!ok) throw new Error(`no SMS for ${phone} in ${SMS_LOG}`);
+  return code;
 }
+
+/** Phone step: clear the field, type the number, Continue. */
+async function askForCode(phone) {
+  await tap({ id: "phone-input" }, { anywhere: true });
+  shell("input", "keyevent", "KEYCODE_MOVE_END");
+  shell("input", "keyevent", ...Array(16).fill("KEYCODE_DEL"));
+  await typeText(local(phone));
+  await hideKeyboard();
+  await tap({ id: "phone-continue" }, { anywhere: true, after: 900 });
+}
+
+async function typeCode(code) {
+  await tap({ id: "otp-input" }, { anywhere: true, after: 300 });
+  await typeText(code);
+}
+
+/**
+ * The resend countdown changes its text every second, and uiautomator only
+ * reads a screen after a full quiet second, so it cannot read the screen
+ * while the countdown runs. Raw screen captures still work: two captures
+ * 2 s apart must differ in the resend row.
+ */
+function rawShot() {
+  const buf = execFileSync(process.env.ADB || "adb", ["exec-out", "screencap"], { maxBuffer: 64 * 1024 * 1024 });
+  const w = buf.readUInt32LE(0);
+  const h = buf.readUInt32LE(4);
+  return { w, h, buf, off: buf.length - w * h * 4 };
+}
+
+function changedPixels(a, b, y1, y2) {
+  let n = 0;
+  for (let y = y1; y < y2; y++) {
+    for (let x = 0; x < a.w; x++) {
+      const i = (y * a.w + x) * 4;
+      if (Math.abs(a.buf[a.off + i] - b.buf[b.off + i]) + Math.abs(a.buf[a.off + i + 1] - b.buf[b.off + i + 1]) + Math.abs(a.buf[a.off + i + 2] - b.buf[b.off + i + 2]) > 60) n++;
+    }
+  }
+  return n;
+}
+
+const wrong = (code) => String((Number(code) + 1) % 1e6).padStart(6, "0");
+const sessionsFor = () => Number(q(`select count(*) from auth_sessions s join users u on u.id = s.user_id where u.role = 'owner'`));
 
 const before = Number(q("select count(*) from sessions"));
 shell("cmd", "connectivity", "airplane-mode", "disable");
 shell("cmd", "uimode", "night", "no");
 
+// fresh sign-in limits and counters in the local test database
+q("delete from otp_codes; delete from sms_log; delete from login_attempts");
+const ownerId = q("select id from users where role = 'owner' limit 1");
+
 try {
-  step("1. Wrong PIN shows the tries left, then the right PIN signs in");
+  step("1. Phone + SMS code: a number without access is refused, a wrong code shows the tries left, the right code signs in");
   shell("pm", "clear", APP);
   await launch();
-  await waitFor({ text: "Enter your PIN to open your training log." }, 30000);
-  await tap({ id: "key-0" }, { anywhere: true });
-  await tap({ id: "unlock" }, { anywhere: true });
-  await waitFor({ text: "Wrong PIN. 4 tries left before a pause." });
-  ok('wrong PIN: "Wrong PIN. 4 tries left before a pause."');
-  await enterPin();
+  await waitFor({ id: "phone-input" }, 30000);
+  await waitFor({ text: "Sign in with your mobile number." });
+  ok("app opens on the phone step");
+
+  await askForCode(STRANGER);
+  await waitFor({ text: "This number doesn't have access." }, 15000);
+  check(smsTo(STRANGER).length === 0 && Number(q(`select count(*) from sms_log where phone='${STRANGER}'`)) === 0, `number without access refused: "This number doesn't have access.", no SMS (log file and sms_log have nothing for ${STRANGER})`);
+
+  const sentBefore = smsTo(OWNER).length;
+  const sessionsBefore = sessionsFor();
+  const askedAt = Date.now();
+  await askForCode(OWNER);
+  const code = await codeFor(OWNER, sentBefore);
+  await sleep(1500);
+  await hideKeyboard();
+  const tick1 = rawShot();
+  await sleep(2100);
+  const tick2 = rawShot();
+  screenshot(path.join(OUT, "code-step-countdown.png"), fs);
+  check(q(`select count(*) || ' ' || bool_and(ok) || ' ' || max(provider_code) from sms_log where phone='${OWNER}'`) === "1 true log", `one SMS logged for ${OWNER} (local log driver, nothing sent)`);
+  // the code stays valid for 5 minutes: let the 60 s countdown end so the screen can be read again
+  await sleep(Math.max(0, askedAt + 63000 - Date.now()));
+  const resend = await waitFor({ text: "Resend code" }, 30000);
+  await waitFor({ id: "code-step" });
+  const ended0 = rawShot();
+  const ticked = changedPixels(tick1, tick2, resend.y1, resend.y2);
+  const ended = changedPixels(tick2, ended0, resend.y1, resend.y2);
+  check(ticked > 0 && ended > 0, `resend countdown: the resend row changed while counting (${ticked} px in 2 s), then "Resend code" was offered after 60 s`);
+
+  await typeCode(wrong(code));
+  await waitFor({ text: "Wrong code. 4 tries left." }, 15000);
+  check(Number(q(`select attempts from otp_codes where phone='${OWNER}'`)) === 1, 'wrong code: "Wrong code. 4 tries left." (otp_codes.attempts = 1)');
+
+  await typeCode(code);
   await waitFor({ id: "plan-title" }, 45000);
-  ok("right PIN signs in and opens Today");
+  check(sessionsFor() === sessionsBefore + 1 && Number(q(`select count(*) from otp_codes where phone='${OWNER}'`)) === 0, `right code signs in and opens Today (owner sessions ${sessionsBefore} -> ${sessionsFor()}, code used up)`);
+  const days = Number(q(`select round(extract(epoch from (expires_at - now())) / 86400) from auth_sessions where user_id='${ownerId}' order by created_at desc limit 1`));
+  check(days === 60, `the new session expires in ${days} days`);
   shell("pm", "grant", APP, "android.permission.POST_NOTIFICATIONS");
+
+  step("1b. The session survives a force-stop and relaunch (no code asked again)");
+  await restart();
+  await waitFor({ id: "plan-title" }, 30000);
+  check(!(await exists({ id: "phone-input" })), "after force-stop and relaunch the app opens on Today, not the phone step");
 
   step(`2. Today shows the rotation's workout for ${TODAY}`);
   const title = await waitFor({ id: "plan-title" });
@@ -168,7 +265,8 @@ try {
   step("6. Swap an exercise, finish; History and Records update");
   await launch();
   await sleep(1500);
-  if (await exists({ id: "rest-skip" })) await tap({ id: "rest-skip" }, { anywhere: true });
+  // the rest may run out between seeing the bar and tapping it
+  if (await exists({ id: "rest-skip" })) await tap({ id: "rest-skip" }, { anywhere: true, timeout: 3000 }).catch(() => {});
   await scrollTo({ desc: `Swap ${THIRD_NAME}` });
   await tap({ desc: `Swap ${THIRD_NAME}` });
   const pick = await waitFor({ id: "swap-option-0" });
@@ -227,7 +325,7 @@ try {
   await waitFor({ text: "Your exercise" }, 15000);
   check(Number(q(`select count(*) from exercises where user_id is not null and name='${CUSTOM}'`)) === 1, `Postgres: custom exercise "${CUSTOM}" saved`);
 
-  step("9. Sign out returns to the PIN pad");
+  step("9. Sign out returns to the phone step and revokes the token");
   shell("input", "keyevent", "KEYCODE_BACK");
   await sleep(600);
   shell("input", "keyevent", "KEYCODE_BACK");
@@ -235,8 +333,12 @@ try {
   await tap({ id: "tab-more" }, { anywhere: true });
   await tap({ id: "sign-out" });
   await tap({ id: "confirm-action" }, { anywhere: true });
-  await waitFor({ text: "Enter your PIN to open your training log." }, 15000);
-  ok("signed out: PIN pad shown");
+  await waitFor({ id: "phone-input" }, 15000);
+  const left = sessionsFor();
+  check(left === sessionsBefore, `signed out: phone step shown; the token was revoked on the server (owner sessions back to ${left})`);
+  await restart();
+  await waitFor({ id: "phone-input" }, 20000);
+  ok("after sign-out a relaunch stays on the phone step");
   const after = Number(q("select count(*) from sessions"));
   console.log(`\nAll steps passed. Sessions in ${DB}: ${before} before, ${after} after.`);
 } catch (err) {

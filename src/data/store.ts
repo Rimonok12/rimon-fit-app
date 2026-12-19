@@ -12,6 +12,7 @@ import { AppState, type AppStateStatus } from "react-native";
 import { useSyncExternalStore } from "react";
 import { opSchema, type Op } from "@/shared/workout-ops";
 import { derive, type Data } from "@/logic/derive";
+import { readRequestAnswer, readVerifyAnswer, type RequestCodeResult, type VerifyCodeResult } from "@/logic/sign-in";
 import { buildSnapshot, type ExportBody, type PhotoMeta, type Snapshot } from "@/logic/snapshot";
 import type { Exercise } from "@/shared/plan";
 import { api, onUnauthorized, sendOps, setToken, API_URL, fetchWithTimeout } from "./api";
@@ -21,13 +22,7 @@ import { Outbox, type OutboxStatus, type QueueRecord } from "./outbox";
 const TOKEN_KEY = "rf_token";
 const SNAPSHOT_KEY = "snapshot";
 
-export type SignInResult =
-  | { ok: true }
-  | { ok: false; reason: "pin_not_set" }
-  | { ok: false; reason: "locked"; until: string }
-  | { ok: false; reason: "wrong_pin"; triesLeft: number }
-  | { ok: false; reason: "offline" }
-  | { ok: false; reason: "error" };
+export type { RequestCodeResult, VerifyCodeResult } from "@/logic/sign-in";
 
 export interface AppStore {
   booted: boolean;
@@ -188,33 +183,41 @@ export function refresh(): Promise<boolean> {
 /* sign-in                                                           */
 /* ---------------------------------------------------------------- */
 
-export async function signIn(pin: string): Promise<SignInResult> {
-  let res: Response;
+async function postAuth(path: string, body: unknown): Promise<{ status: number; body: Record<string, unknown> } | null> {
   try {
-    res = await fetchWithTimeout(`${API_URL}/api/v1/auth/token`, {
+    const res = await fetchWithTimeout(`${API_URL}/api/v1/auth/otp/${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ pin }),
+      body: JSON.stringify(body),
     });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> };
   } catch {
-    return { ok: false, reason: "offline" };
+    return null;
   }
-  const body = (await res.json().catch(() => ({}))) as { token?: string; error?: string; triesLeft?: number; until?: string };
-  if (res.ok && body.token) {
-    await SecureStore.setItemAsync(TOKEN_KEY, body.token);
-    setToken(body.token);
-    set({ signedIn: true, authExpired: false });
-    outbox.resume();
-    void refresh();
-    return { ok: true };
-  }
-  if (body.error === "pin_not_set") return { ok: false, reason: "pin_not_set" };
-  if (body.error === "locked" && body.until) return { ok: false, reason: "locked", until: body.until };
-  if (body.error === "wrong_pin") return { ok: false, reason: "wrong_pin", triesLeft: body.triesLeft ?? 0 };
-  return { ok: false, reason: "error" };
 }
 
-/** Token refused by the server: back to the PIN pad, keep every queued op. */
+/** Step 1: ask the server to text a 6-digit code to this number (8801XXXXXXXXX). */
+export async function requestCode(phone: string): Promise<RequestCodeResult> {
+  const r = await postAuth("request", { phone });
+  if (!r) return { ok: false, reason: "offline" };
+  return readRequestAnswer(r.status, r.body);
+}
+
+/** Step 2: check the code. On success the token goes to secure storage and queued changes start syncing. */
+export async function verifyCode(phone: string, code: string): Promise<VerifyCodeResult> {
+  const r = await postAuth("verify", { phone, code, client: "native" });
+  if (!r) return { ok: false, reason: "offline" };
+  const result = readVerifyAnswer(r.status, r.body);
+  if (!result.ok) return result;
+  await SecureStore.setItemAsync(TOKEN_KEY, result.token);
+  setToken(result.token);
+  set({ signedIn: true, authExpired: false });
+  outbox.resume();
+  void refresh();
+  return result;
+}
+
+/** Token refused by the server (expired or revoked): back to sign-in, keep every queued op. */
 async function expireSession() {
   setToken(null);
   await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});

@@ -1,8 +1,9 @@
 /**
- * PIN sign-in throttling. Five wrong tries lock the door for 15 minutes; each
- * later lock doubles (30, 60, 120 min...) up to a day. A correct PIN clears
- * the counter. Counted per IP and, with a higher limit, across all IPs, so
- * rotating addresses cannot sweep the PIN space.
+ * Sign-in throttling. Too many failures lock the door for 15 minutes; each
+ * later lock doubles (30, 60, 120 min...) up to a day. A success clears the
+ * counter. Wrong SMS codes are counted per IP and, with a higher limit,
+ * across all IPs (each code also stops working after 5 wrong tries), and
+ * code requests for numbers without access are counted per IP.
  */
 
 export interface LockRule {
@@ -14,8 +15,12 @@ export interface LockRule {
 }
 
 export const LOCK_RULES = {
-  ip: { maxFailures: 5, baseLockMin: 15, maxLockMin: 24 * 60, resetAfterMin: 24 * 60 },
-  global: { maxFailures: 20, baseLockMin: 15, maxLockMin: 24 * 60, resetAfterMin: 24 * 60 },
+  /** wrong codes from one IP */
+  ip: { maxFailures: 10, baseLockMin: 15, maxLockMin: 24 * 60, resetAfterMin: 24 * 60 },
+  /** wrong codes across all IPs */
+  global: { maxFailures: 30, baseLockMin: 15, maxLockMin: 24 * 60, resetAfterMin: 24 * 60 },
+  /** code requests from one IP for numbers that have no access */
+  request: { maxFailures: 10, baseLockMin: 15, maxLockMin: 24 * 60, resetAfterMin: 24 * 60 },
 } as const satisfies Record<string, LockRule>;
 
 export interface LockState {
@@ -37,7 +42,7 @@ export function lockMinutes(level: number, rule: LockRule): number {
   return Math.min(rule.baseLockMin * 2 ** Math.max(0, level - 1), rule.maxLockMin);
 }
 
-/** State after one more wrong PIN. */
+/** State after one more failure. */
 export function afterFailure(state: LockState, rule: LockRule, now: Date): LockState {
   const idleMin = (now.getTime() - state.updatedAt.getTime()) / 60000;
   const stale = !isLocked(state, now) && idleMin > rule.resetAfterMin;

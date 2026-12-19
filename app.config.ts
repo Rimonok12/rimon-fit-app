@@ -11,7 +11,7 @@ const cleartext = API_URL.startsWith("http://");
 const config: ExpoConfig = {
   name: "Rimon Fit",
   slug: "rimon-fit",
-  version: "0.1.0",
+  version: "0.2.0",
   orientation: "portrait",
   icon: "./assets/icons/icon.png",
   scheme: "rimonfit",
@@ -19,7 +19,7 @@ const config: ExpoConfig = {
   backgroundColor: "#f4f4ef",
   android: {
     package: "site.webchai.rimonfit",
-    versionCode: 1,
+    versionCode: 2,
     adaptiveIcon: {
       foregroundImage: "./assets/icons/adaptive-foreground.png",
       backgroundImage: "./assets/icons/adaptive-background.png",
