@@ -11,7 +11,7 @@
 
 export const LANGS = ["bn", "en"] as const;
 export type Lang = (typeof LANGS)[number];
-export const DEFAULT_LANG: Lang = "bn";
+export const DEFAULT_LANG: Lang = "en";
 
 export type Table = Record<string, string>;
 export interface Dict<E extends Table> {
