@@ -27,7 +27,10 @@ export const PRO_FEATURES = [
   "daily_log",
   "measurements",
   "photos",
+  /** supersets */
   "supersets",
+  /** animated exercise demo / video preview */
+  "exercise_video",
   "export",
   "import",
 ] as const;

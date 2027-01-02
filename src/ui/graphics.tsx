@@ -123,7 +123,19 @@ function Shape({ r, fill, opacity }: { r: Region; fill: string; opacity: number 
 }
 
 /** Front and back body outline; primary muscle in the accent colour, secondary lighter. */
-export function MuscleMap({ primary, secondary = [], width = 96, label }: { primary: Muscle; secondary?: Muscle[]; width?: number; label?: string }) {
+export function MuscleMap({
+  primary,
+  secondary = [],
+  width = 96,
+  label,
+  highlight = false,
+}: {
+  primary: Muscle;
+  secondary?: Muscle[];
+  width?: number;
+  label?: string;
+  highlight?: boolean;
+}) {
   const { c } = useTheme();
   const { lang } = useLang();
   const sec = new Set(secondary);
@@ -131,7 +143,14 @@ export function MuscleMap({ primary, secondary = [], width = 96, label }: { prim
     list.map((r, i) => {
       const on = r.m === primary || (primary === "full_body" && r.m !== "cardio");
       const half = !on && sec.has(r.m);
-      return <Shape key={i} r={r} fill={on || half ? c.chart1 : c.muted} opacity={on ? 1 : half ? 0.5 : 1} />;
+      return (
+        <Shape
+          key={i}
+          r={r}
+          fill={on ? (highlight ? c.primary : c.chart1) : half ? c.chart1 : c.muted}
+          opacity={on ? 1 : half ? 0.55 : 0.9}
+        />
+      );
     });
   return (
     <Svg width={width} height={(width * 100) / 120} viewBox="0 0 120 100" accessibilityLabel={label ?? muscleLabel(primary, lang)}>

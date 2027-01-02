@@ -80,8 +80,8 @@ export function Stepper({
     repeat.current = setInterval(() => bump(dir), 90);
   };
 
-  const btnW = size === "md" ? 48 : 38;
-  const btnH = size === "md" ? 48 : 44;
+  const btnW = size === "md" ? 48 : 30;
+  const btnH = size === "md" ? 48 : 40;
   const button = (dir: 1 | -1) => (
     <Press
       accessibilityRole="button"
@@ -91,22 +91,23 @@ export function Stepper({
       onLongPress={() => startRepeat(dir)}
       onPressOut={stopRepeat}
       delayLongPress={350}
+      hitSlop={size === "sm" ? { top: 6, bottom: 6, left: 3, right: 3 } : undefined}
       scaleTo={0.9}
-      style={{ width: btnW, height: btnH, borderRadius: size === "md" ? 16 : 13, backgroundColor: c.muted, alignItems: "center", justifyContent: "center" }}
+      style={{ width: btnW, height: btnH, borderRadius: size === "md" ? 16 : 11, backgroundColor: c.muted, alignItems: "center", justifyContent: "center" }}
     >
-      {dir < 0 ? <Minus size={18} color={c.foreground} strokeWidth={2.6} /> : <Plus size={18} color={c.foreground} strokeWidth={2.6} />}
+      {dir < 0 ? <Minus size={size === "md" ? 18 : 15} color={c.foreground} strokeWidth={2.6} /> : <Plus size={size === "md" ? 18 : 15} color={c.foreground} strokeWidth={2.6} />}
     </Press>
   );
 
   return (
-    <View style={[{ flexDirection: "row", alignItems: "center", gap: size === "md" ? 6 : 2 }, style]}>
+    <View style={[{ flexDirection: "row", alignItems: "center", gap: size === "md" ? 6 : 1 }, style]}>
       {button(-1)}
-      <View style={{ flex: 1, minWidth: 0, alignItems: "center" }}>
+      <View style={{ flex: 1, minWidth: size === "md" ? 44 : 34, alignItems: "center" }}>
         <TextInput
           accessibilityLabel={label}
           testID={testID}
           value={text}
-          keyboardType="decimal-pad"
+          keyboardType={decimals === 0 ? "number-pad" : "decimal-pad"}
           selectTextOnFocus
           returnKeyType="done"
           onFocus={() => {
@@ -115,19 +116,37 @@ export function Stepper({
           onBlur={() => {
             focused.current = false;
             const v = parseFloat(text.replace(",", "."));
-            if (Number.isFinite(v)) onChange(clamp(v));
-            else setText(fmt(value, decimals));
+            if (Number.isFinite(v)) {
+              const next = clamp(v);
+              latest.current = next;
+              onChange(next);
+              setText(fmt(next, decimals));
+            } else {
+              setText(fmt(value, decimals));
+            }
           }}
-          onChangeText={setText}
+          onChangeText={(raw) => {
+            setText(raw);
+            const cleaned = raw.replace(",", ".").trim();
+            if (!cleaned || cleaned === "-" || cleaned.endsWith(".")) return;
+            const v = parseFloat(cleaned);
+            if (Number.isFinite(v) && v >= min && v <= max) {
+              const next = decimals === 0 ? Math.round(v) : Math.round(v * 100) / 100;
+              latest.current = next;
+              onChange(next);
+            }
+          }}
           style={{
             width: "100%",
+            minWidth: size === "md" ? 44 : 34,
             textAlign: "center",
             fontFamily: FONT.extrabold,
-            fontSize: size === "md" ? 24 : 18,
-            letterSpacing: -0.4,
+            fontSize: size === "md" ? 24 : 16,
+            letterSpacing: -0.3,
             color: c.foreground,
             paddingVertical: 0,
-            height: size === "md" ? 40 : 32,
+            paddingHorizontal: 1,
+            height: size === "md" ? 40 : 30,
             fontVariant: ["tabular-nums"],
           }}
         />

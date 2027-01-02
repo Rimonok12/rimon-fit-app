@@ -15,6 +15,7 @@ import { useLang, useT } from "@/i18n/use";
 import type { Exercise } from "@/shared/plan";
 import { exerciseHistory } from "@/logic/views";
 import { useUnits } from "@/features/app-hooks";
+import { ExerciseDemo } from "@/features/exercise-demo";
 import { LoadingScreen } from "@/features/loading";
 import { Field, Input, Stepper } from "@/ui/controls";
 import { LineChart, MuscleMap } from "@/ui/graphics";
@@ -121,6 +122,10 @@ function Detail({ ex }: { ex: Exercise }) {
               ))}
             </View>
           </Card>
+        </Stagger>
+
+        <Stagger index={i++}>
+          <ExerciseDemo ex={ex} />
         </Stagger>
 
         {ex.injured ? (

@@ -3,7 +3,8 @@
  * the progression hint, the warm-up ramp, then one row per set with kg and
  * reps steppers and a tick button.
  */
-import { Check, ChevronDown, Ellipsis, Flame, Plus, Repeat2, Target, TrendingDown, TrendingUp, Trophy, X } from "lucide-react-native";
+import { router } from "expo-router";
+import { Check, ChevronDown, Ellipsis, Flame, Play, Plus, Repeat2, Target, TrendingDown, TrendingUp, Trophy, X } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { Text } from "@/ui/text";
@@ -161,6 +162,16 @@ export function ExerciseCard(p: ExerciseCardProps) {
               {t("note", { note: ex.note })}
             </Txt>
           ) : null}
+          <Press
+            onPress={() => router.push({ pathname: "/library/[id]", params: { id: ex.id } })}
+            accessibilityRole="button"
+            style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", paddingHorizontal: 12, paddingVertical: 7, borderRadius: RADIUS.pill, backgroundColor: c.primaryTint, marginTop: 2 }}
+          >
+            <Play size={13} color={c.ink} strokeWidth={2.6} />
+            <Text style={{ fontFamily: FONT.bold, fontSize: 13, color: c.ink }}>
+              {lang === "bn" ? "অ্যানিমেটেড ডেমো ও মাসল দেখুন" : "View animated demo & muscles"}
+            </Text>
+          </Press>
         </Appear>
       ) : null}
 
@@ -371,7 +382,7 @@ function SetLine({
       </Press>
       {showKg ? (
         <Stepper
-          style={{ flex: 1.12, minWidth: 0 }}
+          style={{ flex: 1.15, minWidth: 0 }}
           size="sm"
           value={units.toDisplay(weightKg)}
           onChange={(v) => onWeight(units.toKg(v))}
@@ -384,7 +395,7 @@ function SetLine({
         />
       ) : null}
       <Stepper
-        style={{ flex: 1, minWidth: 0 }}
+        style={{ flex: 1, minWidth: 0, marginLeft: showKg ? 4 : 0 }}
         size="sm"
         value={reps}
         onChange={onReps}
@@ -456,12 +467,12 @@ const styles = StyleSheet.create({
   badgeText: { fontFamily: FONT.medium, fontSize: 13, lineHeight: 17, flexShrink: 1 },
   warm: { height: 40, borderRadius: RADIUS.pill, borderWidth: 1.5, borderStyle: "dashed", paddingHorizontal: 14, alignItems: "center", justifyContent: "center" },
   warmText: { fontFamily: FONT.bold, fontSize: 14, fontVariant: ["tabular-nums"] },
-  setRow: { flexDirection: "row", alignItems: "center", gap: 5, borderRadius: 18, paddingVertical: 6, paddingHorizontal: 4 },
-  kind: { width: 30, height: 30, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  kindText: { fontFamily: FONT.extrabold, fontSize: 15, fontVariant: ["tabular-nums"] },
+  setRow: { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 18, paddingVertical: 6, paddingHorizontal: 2 },
+  kind: { width: 26, height: 26, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  kindText: { fontFamily: FONT.extrabold, fontSize: 13.5, fontVariant: ["tabular-nums"] },
   fail: { position: "absolute", top: -5, right: -5, borderRadius: 8, paddingHorizontal: 4 },
   failText: { fontFamily: FONT.extrabold, fontSize: 9, color: "#fff" },
-  check: { width: 46, height: 46, borderRadius: 15, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  check: { width: 40, height: 40, borderRadius: 13, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   footer: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 6 },
   footBtn: { flexDirection: "row", alignItems: "center", gap: 6, height: 44, paddingHorizontal: 10, borderRadius: RADIUS.pill },
   footText: { fontFamily: FONT.bold, fontSize: 14.5 },

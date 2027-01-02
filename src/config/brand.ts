@@ -34,7 +34,7 @@ export const BRAND = {
 } as const;
 
 /** The installed build. versionCode decides updates (GET /api/v1/app/version). */
-export const APP_VERSION = { code: 3, name: "0.3.0" } as const;
+export const APP_VERSION = { code: 4, name: "0.4.0" } as const;
 
 /** Default API base when EXPO_PUBLIC_API_URL is not set at build time. */
 export const DEFAULT_API_URL = BRAND.url;
